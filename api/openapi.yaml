@@ -17,7 +17,9 @@ info:
       unknown use case, returns 400 naming the field, and nothing is written (Req 6.4.2.1).
     - ENROLL_MIN = 50 is defined once on the server and returned as `required` by the count
       endpoint (Req 10.3).
-    - v1 has no client authentication; the requirements do not call for it.
+    - No client authentication (the requirements don't call for it; see docs/decisions.md D10).
+      Only `POST /model/retrain` is guarded, by a shared admin token, because it is the one
+      expensive operation.
 servers:
   - url: http://10.0.2.2:5001
     description: Local service, as seen from the Android emulator
@@ -236,7 +238,9 @@ paths:
         "503":
           description: |
             No model can be served: fewer than two users are enrolled, so a multi-class
-            classifier cannot be trained. error = MODEL_UNAVAILABLE.
+            classifier cannot be trained. error = MODEL_UNAVAILABLE. The app does not count this
+            as a mismatch and shows a status such as "Verification needs a second enrolled
+            user", not an error (docs/decisions.md D2).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -252,12 +256,24 @@ paths:
         baseline (KNN k=3 on the 11 Phase 1 features) on the same split, report both, and save
         a version. The version becomes current only if it beats the baseline on that split
         (SDD 11.2); otherwise it is stored as a candidate.
+
+        Requires the `X-Admin-Token` header to equal the service's ADMIN_TOKEN environment
+        variable. If ADMIN_TOKEN is unset, every call returns 401. Train from the CLI instead.
+        The once-per-user refit inside /authenticate (Req 7.4.6.1) is internal and needs no
+        token.
+      security:
+        - adminToken: []
       responses:
         "200":
           description: Training summary (also when there was not enough data to train)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TrainingSummary" }
+        "401":
+          description: Missing or wrong X-Admin-Token. error = UNAUTHORIZED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "409":
           description: A retrain is already running. error = RETRAIN_IN_PROGRESS.
           content:
@@ -266,6 +282,13 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
 
 components:
+  securitySchemes:
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: Shared secret from the service's ADMIN_TOKEN environment variable. Never commit it.
+
   parameters:
     UserId:
       name: userId
@@ -317,6 +340,7 @@ components:
             - NOT_FOUND
             - CONFLICT
             - MODEL_UNAVAILABLE
+            - UNAUTHORIZED
             - RETRAIN_IN_PROGRESS
             - INTERNAL_ERROR
         message:
@@ -518,7 +542,15 @@ components:
         phase2: { $ref: "#/components/schemas/Metrics" }
         baseline:
           $ref: "#/components/schemas/Metrics"
-          description: Phase 1 baseline (KNN k=3, 11 features) on the same held-out strokes (Req 7.4.5.2).
+          description: |
+            Phase 1 baseline on the same held-out strokes (Req 7.4.5.2): KNN with k = 3,
+            unscaled, on the Phase 2 values of the 11 Phase 1 features (docs/decisions.md D8).
+        baselineScaled:
+          $ref: "#/components/schemas/Metrics"
+          description: |
+            Optional comparison row: the same KNN on the same 11 features, with
+            StandardScaler. Separates the gain from scaling from the gain from more features and
+            the SVM.
         byUseCase:
           type: array
           description: Phase 2 accuracy per use case on the held-out strokes (Req 7.4.5.3).
@@ -555,8 +587,8 @@ components:
       description: |
         The 30 Touchalytics features (Frank et al., Req 3.4.1.3.1–30). Property order here is
         the canonical FEATURE_ORDER. `x-phase1` marks the 11 Phase 1 features that the baseline
-        uses (Req 3.4.1.2). `x-requirement` gives the requirement number. Exact formulas live
-        with the extractor and follow the paper's table (Req 3.4.1.1).
+        uses (Req 3.4.1.2). `x-requirement` gives the requirement number. Exact formulas, the
+        rejection rules, and a worked example are in docs/feature-definitions.md.
       required:
         - startX
         - startY
