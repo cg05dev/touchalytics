@@ -13,6 +13,8 @@ The spec is in `docs/`:
 |---|---|
 | [`docs/requirements-book-rev2-marked.pdf`](docs/requirements-book-rev2-marked.pdf) | What the system must do (numbered requirements, e.g. 4.4.4) |
 | [`docs/software-design-document.pdf`](docs/software-design-document.pdf) | How each requirement is built (components, schema, endpoints) |
+| [`docs/feature-definitions.md`](docs/feature-definitions.md) | Exact formulas for the 30 features, rejection rules, worked example |
+| [`docs/decisions.md`](docs/decisions.md) | Implementation decisions where the spec was silent, with rejected alternatives |
 | [`docs/course/`](docs/course/) | Course handouts and Phase 1 materials |
 
 Reference requirement numbers in commits and PRs (`Req 5.4.4`) so work stays traceable.
