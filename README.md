@@ -20,13 +20,35 @@ Reference requirement numbers in commits and PRs (`Req 5.4.4`) so work stays tra
 ## Repository layout
 
 ```
-android/   Android app (Java, API 24+). Phase 1 TouchalyticsApp → Phase 2 client
-server/    Python web service + trainer. Phase 1 TouchalyticsServer → Phase 2 Flask/MySQL service
-docs/      Requirements book, design document, course materials
+api/openapi.yaml  REST contract (Req 6.4.4). The single source of truth for the 30 feature names and their order
+db/schema.sql     MySQL 8.4 schema (SDD 6.1). Constraints enforce the data rules (Req 5.4)
+tests/            Cross-component tests: contract consistency + schema against real MySQL
+android/          Android app (Java, API 24+). Phase 1 TouchalyticsApp → Phase 2 client
+server/           Python web service + trainer. Phase 1 TouchalyticsServer → Phase 2 Flask/MySQL service
+docs/             Requirements book, design document, course materials
 ```
 
-Planned (per the design doc): `api/openapi.yaml` (REST contract), `db/schema.sql`, `scripts/`
-(Firebase migration, lock-policy replay), and a root `Makefile` with `make test`.
+Planned (per the design doc): `scripts/` (Firebase migration, lock-policy replay) and a root
+`Makefile` with `make test`.
+
+### Changing the contract
+
+The feature list lives in `FeatureVector` in `api/openapi.yaml`. Its property order is FEATURE_ORDER.
+The `strokes` columns in `db/schema.sql`, the app's `FeatureName` enum, and the server's
+`FEATURE_ORDER` must follow it, and `tests/test_contract.py` fails if they drift apart. Change the
+contract in its own PR, before code depends on it (Req 6.4.4).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt   # into any venv, e.g. server/.venv
+pytest                                # contract tests + schema tests
+```
+
+The schema tests start a throwaway `mysql:8.4` container with Podman or Docker and remove it at the
+end. To use an existing server instead, set `MYSQL_TEST_URL=mysql://user:pass@host:3306`; the tests
+create and drop their own `touchalytics_test` database. With neither available, the MySQL tests are
+skipped.
 
 The tag `phase1-baseline` marks the untouched Phase 1 code. Use `git diff phase1-baseline` to see everything Phase 2 changed.
 
