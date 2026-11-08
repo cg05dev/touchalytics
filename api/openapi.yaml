@@ -1,0 +1,739 @@
+openapi: 3.1.0
+info:
+  title: Touchalytics Phase 2 Web Service
+  version: 0.1.0
+  description: |
+    REST contract between the Android app (and test tools) and the web service (Req 6.4.4).
+    The service is the only component that talks to MySQL (Req 5.4.7, 9.3.2).
+
+    Conventions
+    - JSON over HTTP; a deployed service uses HTTPS only (Req 9.3.1).
+    - Feature vectors are objects keyed by feature name, so a 400 can name the bad field
+      (SDD 7.2). The property order of `FeatureVector` is the canonical FEATURE_ORDER that the
+      app's `FeatureName` enum, the `strokes` columns, and the trainer must all follow (Req 3.4.5).
+    - Units: coordinates in px (view coordinates), times in ms, velocities in px/ms,
+      accelerations in px/ms², angles in radians.
+    - Every request is validated before any SQL runs. A missing or non-numeric feature, or an
+      unknown use case, returns 400 naming the field, and nothing is written (Req 6.4.2.1).
+    - ENROLL_MIN = 50 is defined once on the server and returned as `required` by the count
+      endpoint (Req 10.3).
+    - v1 has no client authentication; the requirements do not call for it.
+servers:
+  - url: http://10.0.2.2:5001
+    description: Local service, as seen from the Android emulator
+  - url: http://127.0.0.1:5001
+    description: Local service, from the host machine
+
+tags:
+  - name: users
+  - name: strokes
+  - name: authentication
+  - name: model
+  - name: operations
+
+paths:
+  /health:
+    get:
+      tags: [operations]
+      operationId: getHealth
+      summary: Liveness check (not a requirement; used by tests and startup scripts)
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, database, modelVersion]
+                properties:
+                  status: { type: string, const: ok }
+                  database: { type: string, enum: [ok, unavailable] }
+                  modelVersion:
+                    type: [integer, "null"]
+                    description: Current model version, or null if none is trained yet.
+
+  /users:
+    post:
+      tags: [users]
+      operationId: registerUser
+      summary: Register a user ID (idempotent) — Req 6.4.1.1, 4.4.1.1
+      description: |
+        Called at every login. Returns 201 the first time an ID is seen and 200 afterwards,
+        so the app does not need to know whether the user already exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserRegistration" }
+            example: { userId: 12 }
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "200":
+          description: User already existed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /users/{userId}/count:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      tags: [users]
+      operationId: getStrokeCount
+      summary: Stored stroke count and the enrollment threshold — Req 6.4.1.4, 4.4.3
+      description: |
+        Counts Phase 2 (non-legacy) strokes only, so a migrated Phase 1 user re-enrolls
+        (SDD 11.2). The app derives its mode from this: count < required → enrollment.
+      responses:
+        "200":
+          description: Count
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrokeCount" }
+              example: { userId: 12, count: 47, required: 50 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /users/{userId}/strokes:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [strokes]
+      operationId: insertStroke
+      summary: Store one stroke with its features and raw points — Req 6.4.1.2, 5.4.4
+      description: |
+        The stroke row and all its touch points are inserted in one transaction (Req 5.4.4).
+        `clientStrokeId` is an idempotency key: re-sending a stroke that was already stored
+        (e.g. the upload succeeded but the response was lost) returns 200 with the existing ID
+        and stores nothing new (Req 4.4.4.2, 9.6.2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StrokeInput" }
+      responses:
+        "201":
+          description: Stroke stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrokeCreated" }
+        "200":
+          description: Already stored (same clientStrokeId); nothing was written
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrokeCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    get:
+      tags: [strokes]
+      operationId: listStrokes
+      summary: A user's strokes, optionally filtered by use case — Req 6.4.1.3, 2.4.4.2
+      parameters:
+        - name: useCase
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/UseCaseName" }
+        - name: includeLegacy
+          in: query
+          required: false
+          description: Include migrated Phase 1 rows (11 features, the rest null).
+          schema: { type: boolean, default: false }
+        - name: includePoints
+          in: query
+          required: false
+          description: Include the raw touch points of each stroke.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Strokes in capture order (oldest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, strokes]
+                properties:
+                  userId: { $ref: "#/components/schemas/UserIdValue" }
+                  strokes:
+                    type: array
+                    items: { $ref: "#/components/schemas/StrokeRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /strokes/{strokeId}:
+    parameters:
+      - name: strokeId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [strokes]
+      operationId: updateStroke
+      summary: Replace a stored stroke's features and points — Req 6.4.1.5
+      description: |
+        Used to store recomputed features after an extractor formula fix (Req 3.1). The body is
+        the same as an insert; `clientStrokeId` must match the stored stroke (it cannot move a
+        stroke to another key). The owning user cannot change. Legacy (migrated Phase 1)
+        strokes have no raw points and cannot be updated: 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StrokeInput" }
+      responses:
+        "200":
+          description: Stroke updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrokeCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /authenticate/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [authentication]
+      operationId: authenticate
+      summary: Does this stroke match the claimed user? — Req 6.4.1.6, 7.4.6, 8.4.1
+      description: |
+        Classifies the feature vector with the current in-memory model (no training per
+        request). If the claimed user is not in the model's classes, the service retrains once
+        from MySQL and then classifies (Req 7.4.6.1). Returns only `match`, never the predicted
+        user (SDD 7.1). Every call is logged as an auth event for the lock-policy replay
+        (SDD 9.1).
+
+        Client handling (Req 8.4.2.2): 400, 503, and network failures are "no result" and must
+        not be counted as a mismatch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthenticationRequest" }
+      responses:
+        "200":
+          description: Classification result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthenticationResult" }
+              example: { match: true, modelVersion: 3 }
+        "400":
+          description: |
+            Invalid body, or the user has fewer than ENROLL_MIN stored strokes, including after
+            the one retrain attempt (Req 6.4.2.2, 7.4.6.2). error = VALIDATION_ERROR or
+            NOT_ENROLLED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: |
+            No model can be served: fewer than two users are enrolled, so a multi-class
+            classifier cannot be trained. error = MODEL_UNAVAILABLE.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /model/retrain:
+    post:
+      tags: [model]
+      operationId: retrainModel
+      summary: Train and evaluate a new model from current MySQL data — Req 6.4.1.7, 7.4
+      description: |
+        Runs the full trainer: load non-legacy complete strokes, exclude users below
+        ENROLL_MIN, fixed-seed stratified 80/20 split, fit the Phase 2 model and the Phase 1
+        baseline (KNN k=3 on the 11 Phase 1 features) on the same split, report both, and save
+        a version. The version becomes current only if it beats the baseline on that split
+        (SDD 11.2); otherwise it is stored as a candidate.
+      responses:
+        "200":
+          description: Training summary (also when there was not enough data to train)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainingSummary" }
+        "409":
+          description: A retrain is already running. error = RETRAIN_IN_PROGRESS.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+components:
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: |
+        Positive integer user ID. Anything else (e.g. `12 OR 1=1`) is rejected with 400 before
+        reaching SQL (Req 9.3.3).
+      schema: { $ref: "#/components/schemas/UserIdValue" }
+
+  responses:
+    BadRequest:
+      description: Validation failed; nothing was written. error = VALIDATION_ERROR.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: VALIDATION_ERROR
+            message: "features.phoneOrientation is required"
+            field: features.phoneOrientation
+    NotFound:
+      description: The user or stroke does not exist. error = NOT_FOUND.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The request conflicts with the stored state. error = CONFLICT.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    InternalError:
+      description: |
+        Unexpected server failure. The transaction was rolled back, so no partial stroke was
+        committed (Req 6.4.2.3). error = INTERNAL_ERROR.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - NOT_ENROLLED
+            - NOT_FOUND
+            - CONFLICT
+            - MODEL_UNAVAILABLE
+            - RETRAIN_IN_PROGRESS
+            - INTERNAL_ERROR
+        message:
+          type: string
+          description: Human-readable description that names the problem.
+        field:
+          type: string
+          description: Dotted path of the offending field, when there is one.
+
+    UserIdValue:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+
+    UserRegistration:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId: { $ref: "#/components/schemas/UserIdValue" }
+
+    User:
+      type: object
+      required: [userId, registeredAt]
+      properties:
+        userId: { $ref: "#/components/schemas/UserIdValue" }
+        registeredAt: { type: string, format: date-time }
+
+    StrokeCount:
+      type: object
+      required: [userId, count, required]
+      properties:
+        userId: { $ref: "#/components/schemas/UserIdValue" }
+        count:
+          type: integer
+          minimum: 0
+          description: Stored Phase 2 (non-legacy) strokes for this user.
+        required:
+          type: integer
+          description: ENROLL_MIN, the stroke count needed to leave enrollment (50).
+
+    UseCaseName:
+      type: string
+      pattern: "^[a-z][a-z0-9-]{1,31}$"
+      description: |
+        Registered use case (Req 2.4.4.1): `news`, `image-comparison`, `swipe-game`, or a name
+        added later to the `use_cases` table. Unregistered names return 400.
+      examples: [news, image-comparison, swipe-game]
+
+    EpochMillis:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Wall-clock time in milliseconds since the Unix epoch (UTC).
+
+    TouchPoint:
+      type: object
+      additionalProperties: false
+      required: [x, y, t, pressure, size, orientation]
+      description: One MotionEvent sample, including historical samples (Req 4.4.2, 4.3.3).
+      properties:
+        x: { type: number, description: "px, view coordinates" }
+        y: { type: number, description: "px, view coordinates" }
+        t:
+          type: number
+          minimum: 0
+          description: ms since the stroke's first point (the first point has t = 0).
+        pressure: { type: number, description: MotionEvent pressure (normalized, device-specific) }
+        size: { type: number, description: MotionEvent size (normalized contact area) }
+        orientation: { type: number, description: "MotionEvent orientation, radians" }
+
+    StrokeInput:
+      type: object
+      additionalProperties: false
+      required: [clientStrokeId, useCase, startTime, endTime, features, points]
+      properties:
+        clientStrokeId:
+          type: string
+          format: uuid
+          description: Generated on the device when the stroke is queued; the idempotency key.
+        useCase: { $ref: "#/components/schemas/UseCaseName" }
+        startTime: { $ref: "#/components/schemas/EpochMillis" }
+        endTime:
+          $ref: "#/components/schemas/EpochMillis"
+          description: Must be >= startTime.
+        deviceModel:
+          type: string
+          maxLength: 64
+          description: |
+            Optional Build.MODEL. Lets the evaluation separate emulator strokes (constant
+            pressure) from real-finger strokes (Req 7.2.4).
+        features: { $ref: "#/components/schemas/FeatureVector" }
+        points:
+          type: array
+          minItems: 4
+          maxItems: 10000
+          description: Raw points in capture order; strokes under 4 points are never sent (Req 4.4.2.1).
+          items: { $ref: "#/components/schemas/TouchPoint" }
+
+    StrokeCreated:
+      type: object
+      required: [strokeId, clientStrokeId]
+      properties:
+        strokeId: { type: integer, format: int64, minimum: 1 }
+        clientStrokeId: { type: string, format: uuid }
+
+    StrokeRecord:
+      type: object
+      required: [strokeId, clientStrokeId, userId, useCase, startTime, endTime, isLegacy, features]
+      properties:
+        strokeId: { type: integer, format: int64 }
+        clientStrokeId:
+          type: [string, "null"]
+          description: Null for legacy rows.
+        userId: { $ref: "#/components/schemas/UserIdValue" }
+        useCase: { $ref: "#/components/schemas/UseCaseName" }
+        startTime: { $ref: "#/components/schemas/EpochMillis" }
+        endTime: { $ref: "#/components/schemas/EpochMillis" }
+        deviceModel: { type: [string, "null"] }
+        isLegacy:
+          type: boolean
+          description: Migrated Phase 1 row. Its 19 Phase 2-only features are null (Req 5.4.6.1).
+        features:
+          type: object
+          description: |
+            Same keys as FeatureVector. Values are null only for the 19 Phase 2-only features
+            of legacy rows.
+          additionalProperties: { type: [number, "null"] }
+        points:
+          type: array
+          description: Present only when includePoints=true.
+          items: { $ref: "#/components/schemas/TouchPoint" }
+
+    AuthenticationRequest:
+      type: object
+      additionalProperties: false
+      required: [features]
+      properties:
+        features: { $ref: "#/components/schemas/FeatureVector" }
+        clientStrokeId:
+          type: string
+          format: uuid
+          description: Links the auth event to the uploaded stroke (and its use case) for evaluation.
+        sessionTag:
+          type: string
+          maxLength: 64
+          description: Session epoch tag from the app; groups auth events for the replay (SDD 9.1).
+        clientSequence:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Stroke sequence number within the session; replay orders results by it.
+        swiperLabel:
+          type: string
+          maxLength: 64
+          description: |
+            Evaluation sessions only: who is actually swiping (set by the hidden handoff control),
+            used to measure impostor detection time and false-lock rate (Req 8.4.5).
+
+    AuthenticationResult:
+      type: object
+      required: [match, modelVersion]
+      properties:
+        match:
+          type: boolean
+          description: True if the classifier's prediction equals the claimed user (Req 6.3.2).
+        modelVersion: { type: integer, minimum: 1 }
+
+    Metrics:
+      type: object
+      required: [accuracy, falseAcceptRate, falseRejectRate]
+      description: |
+        With N held-out strokes, U users and E misclassified strokes (SDD 8.1):
+        FRR = E / N and FAR = E / (N × (U − 1)).
+      properties:
+        accuracy: { type: number, minimum: 0, maximum: 1 }
+        falseAcceptRate: { type: number, minimum: 0, maximum: 1 }
+        falseRejectRate: { type: number, minimum: 0, maximum: 1 }
+
+    TrainingSummary:
+      type: object
+      required: [status, versionId, trainedAt, enrollMin, userCount, sampleCount, excludedUsers, excludedRows]
+      properties:
+        status:
+          type: string
+          enum: [current, candidate, not_trained]
+          description: |
+            current = saved and now served; candidate = saved but did not beat the baseline;
+            not_trained = fewer than two eligible users (see excludedUsers).
+        versionId: { type: [integer, "null"] }
+        trainedAt: { type: string, format: date-time }
+        algorithm: { type: string, examples: [svm-rbf] }
+        enrollMin: { type: integer, description: ENROLL_MIN used for exclusion (50). }
+        randomSeed: { type: integer, examples: [42] }
+        userCount: { type: integer, minimum: 0 }
+        sampleCount: { type: integer, minimum: 0, description: Training + test samples used. }
+        testSampleCount: { type: integer, minimum: 0 }
+        phase2: { $ref: "#/components/schemas/Metrics" }
+        baseline:
+          $ref: "#/components/schemas/Metrics"
+          description: Phase 1 baseline (KNN k=3, 11 features) on the same held-out strokes (Req 7.4.5.2).
+        byUseCase:
+          type: array
+          description: Phase 2 accuracy per use case on the held-out strokes (Req 7.4.5.3).
+          items:
+            type: object
+            required: [useCase, testSamples, accuracy]
+            properties:
+              useCase: { $ref: "#/components/schemas/UseCaseName" }
+              testSamples: { type: integer, minimum: 0 }
+              accuracy: { type: number, minimum: 0, maximum: 1 }
+        excludedUsers:
+          type: array
+          description: Every user left out of training and why (Req 7.4.3.1).
+          items:
+            type: object
+            required: [userId, reason, strokeCount]
+            properties:
+              userId: { $ref: "#/components/schemas/UserIdValue" }
+              reason: { type: string, enum: [too_few_strokes, legacy_only] }
+              strokeCount:
+                type: integer
+                description: The user's non-legacy stroke count.
+        excludedRows:
+          type: object
+          required: [legacy, incomplete]
+          description: Rows excluded from Phase 2 training (Req 7.4.2).
+          properties:
+            legacy: { type: integer, minimum: 0 }
+            incomplete: { type: integer, minimum: 0 }
+
+    FeatureVector:
+      type: object
+      additionalProperties: false
+      description: |
+        The 30 Touchalytics features (Frank et al., Req 3.4.1.3.1–30). Property order here is
+        the canonical FEATURE_ORDER. `x-phase1` marks the 11 Phase 1 features that the baseline
+        uses (Req 3.4.1.2). `x-requirement` gives the requirement number. Exact formulas live
+        with the extractor and follow the paper's table (Req 3.4.1.1).
+      required:
+        - startX
+        - startY
+        - stopX
+        - stopY
+        - midStrokePressure
+        - midStrokeArea
+        - midStrokeFingerOrientation
+        - directionEndToEnd
+        - averageDirection
+        - averageVelocity
+        - strokeDuration
+        - endToEndDistance
+        - trajectoryLength
+        - endToEndRatio
+        - pairwiseVelocity20
+        - pairwiseVelocity50
+        - pairwiseVelocity80
+        - pairwiseAcceleration20
+        - pairwiseAcceleration50
+        - pairwiseAcceleration80
+        - medianVelocityLast3
+        - medianAccelerationFirst5
+        - largestDeviation
+        - deviation20
+        - deviation50
+        - deviation80
+        - meanResultantLength
+        - interStrokeTime
+        - fingerOrientationChange
+        - phoneOrientation
+      properties:
+        startX:
+          type: number
+          description: x of the first point (px).
+          x-requirement: 3.4.1.3.1
+          x-phase1: true
+        startY:
+          type: number
+          description: y of the first point (px).
+          x-requirement: 3.4.1.3.2
+          x-phase1: true
+        stopX:
+          type: number
+          description: x of the last point (px).
+          x-requirement: 3.4.1.3.3
+          x-phase1: true
+        stopY:
+          type: number
+          description: y of the last point (px).
+          x-requirement: 3.4.1.3.4
+          x-phase1: true
+        midStrokePressure:
+          type: number
+          description: Pressure at the point with index floor(n/2).
+          x-requirement: 3.4.1.3.5
+          x-phase1: true
+        midStrokeArea:
+          type: number
+          description: |
+            Contact size (MotionEvent size) at index floor(n/2). Phase 1 stored a bounding-box
+            area (px²) under this name; legacy rows keep that value (Req 5.4.6.1).
+          x-requirement: 3.4.1.3.6
+          x-phase1: true
+        midStrokeFingerOrientation:
+          type: number
+          description: Finger orientation at index floor(n/2) (radians).
+          x-requirement: 3.4.1.3.7
+        directionEndToEnd:
+          type: number
+          description: Angle of the first-to-last line, atan2(dy, dx) (radians).
+          x-requirement: 3.4.1.3.8
+          x-phase1: true
+        averageDirection:
+          type: number
+          description: Circular mean of the segment angles (radians).
+          x-requirement: 3.4.1.3.9
+          x-phase1: true
+        averageVelocity:
+          type: number
+          description: Trajectory length / stroke duration (px/ms).
+          x-requirement: 3.4.1.3.10
+          x-phase1: true
+        strokeDuration:
+          type: number
+          minimum: 0
+          description: Time from the first to the last point (ms).
+          x-requirement: 3.4.1.3.11
+          x-phase1: true
+        endToEndDistance:
+          type: number
+          minimum: 0
+          description: Straight-line distance from the first to the last point (px).
+          x-requirement: 3.4.1.3.12
+        trajectoryLength:
+          type: number
+          minimum: 0
+          description: Sum of segment lengths (px).
+          x-requirement: 3.4.1.3.13
+        endToEndRatio:
+          type: number
+          description: endToEndDistance / trajectoryLength.
+          x-requirement: 3.4.1.3.14
+        pairwiseVelocity20:
+          type: number
+          description: 20th percentile of pairwise velocities (px/ms).
+          x-requirement: 3.4.1.3.15
+        pairwiseVelocity50:
+          type: number
+          description: |
+            50th percentile of pairwise velocities (px/ms). Phase 1 called this
+            `pairwiseVelocityPercentile`.
+          x-requirement: 3.4.1.3.16
+          x-phase1: true
+        pairwiseVelocity80:
+          type: number
+          description: 80th percentile of pairwise velocities (px/ms).
+          x-requirement: 3.4.1.3.17
+        pairwiseAcceleration20:
+          type: number
+          description: 20th percentile of pairwise accelerations (px/ms²).
+          x-requirement: 3.4.1.3.18
+        pairwiseAcceleration50:
+          type: number
+          description: 50th percentile of pairwise accelerations (px/ms²).
+          x-requirement: 3.4.1.3.19
+        pairwiseAcceleration80:
+          type: number
+          description: 80th percentile of pairwise accelerations (px/ms²).
+          x-requirement: 3.4.1.3.20
+        medianVelocityLast3:
+          type: number
+          description: Median velocity over the last 3 points (px/ms).
+          x-requirement: 3.4.1.3.21
+        medianAccelerationFirst5:
+          type: number
+          description: Median acceleration over the first 5 points (px/ms²).
+          x-requirement: 3.4.1.3.22
+        largestDeviation:
+          type: number
+          minimum: 0
+          description: Largest perpendicular distance of any point from the end-to-end line (px).
+          x-requirement: 3.4.1.3.23
+        deviation20:
+          type: number
+          minimum: 0
+          description: 20th percentile of point distances from the end-to-end line (px).
+          x-requirement: 3.4.1.3.24
+        deviation50:
+          type: number
+          minimum: 0
+          description: 50th percentile of point distances from the end-to-end line (px).
+          x-requirement: 3.4.1.3.25
+        deviation80:
+          type: number
+          minimum: 0
+          description: 80th percentile of point distances from the end-to-end line (px).
+          x-requirement: 3.4.1.3.26
+        meanResultantLength:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Mean resultant length of the segment angles (0 = scattered, 1 = straight).
+          x-requirement: 3.4.1.3.27
+        interStrokeTime:
+          type: number
+          minimum: 0
+          description: |
+            ms from the end of this user's previous stroke to the start of this one; 0 for the
+            first stroke of a session (Req 3.3.4).
+          x-requirement: 3.4.1.3.28
+        fingerOrientationChange:
+          type: number
+          description: Finger orientation at the last point minus at the first point (radians).
+          x-requirement: 3.4.1.3.29
+        phoneOrientation:
+          type: integer
+          enum: [0, 1, 2, 3]
+          description: Display rotation during the stroke (Surface.ROTATION_0, _90, _180, _270).
+          x-requirement: 3.4.1.3.30
