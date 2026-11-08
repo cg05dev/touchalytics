@@ -1,0 +1,47 @@
+# --- Secrets: never commit (Req 9.3.4) ---
+google-services.json
+firebase_service_key.json
+*service_key*.json
+*.env
+.env*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+
+# --- Local course materials (original zips; code is already imported) ---
+/course-materials/
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Trained models and data exports (biometric data, Req 9.4) ---
+*.pkl
+*.joblib
+/server/models/
+*firebase-export*.json
+
+# --- Android / Gradle ---
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# --- IDEs / OS ---
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

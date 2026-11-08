@@ -1,0 +1,13 @@
+# Normalize line endings so Windows and Linux teammates produce clean diffs.
+* text=auto
+
+gradlew       text eol=lf
+*.sh          text eol=lf
+*.bat         text eol=crlf
+
+*.pdf   binary
+*.docx  binary
+*.png   binary
+*.jpg   binary
+*.jar   binary
+*.webp  binary
