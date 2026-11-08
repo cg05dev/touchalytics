@@ -1,0 +1,7 @@
+# Cross-component tests (tests/): contract + schema. Install into any venv:
+#   pip install -r requirements-dev.txt
+pytest~=8.4
+PyYAML~=6.0
+openapi-spec-validator~=0.7
+PyMySQL~=1.1
+cryptography>=43    # MySQL 8 caching_sha2_password auth
