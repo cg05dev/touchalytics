@@ -1,0 +1,17 @@
+#!/bin/sh
+# Refuse direct pushes to main. Changes reach main through pull requests.
+# Enable once per clone:   git config core.hooksPath .githooks
+# Emergency override:      ALLOW_MAIN_PUSH=1 git push ...
+
+[ "$ALLOW_MAIN_PUSH" = "1" ] && exit 0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        echo "pre-push: direct pushes to main are not allowed." >&2
+        echo "  Push a branch and open a pull request instead:" >&2
+        echo "    git switch -c <type>/<short-name> && git push -u origin HEAD" >&2
+        echo "    gh pr create --fill" >&2
+        exit 1
+    fi
+done
+exit 0
