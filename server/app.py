@@ -11,7 +11,7 @@ from flask import Flask, request, jsonify
 MIN_TARGET_SAMPLES = 50
 # --- Firebase setup ---
 FIREBASE_CRED_PATH = 'firebase_service_key.json'
-FIREBASE_DB_URL = '<your_firebase_realtime_database_url>'
+FIREBASE_DB_URL = 'https://touchalytics-5de42-default-rtdb.firebaseio.com'
 
 credentials = credentials.Certificate(FIREBASE_CRED_PATH)
 firebase_admin.initialize_app(credentials, {'databaseURL': FIREBASE_DB_URL})
