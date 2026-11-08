@@ -44,8 +44,9 @@ python app.py                    # listens on :5001
 
 ### Android app
 
-1. Open `android/` in Android Studio and let Gradle sync. Android Studio's bundled JDK is used; a
-   system JDK newer than 24 will not run Gradle 8.13 from the command line.
+1. Open `android/` in Android Studio and let Gradle sync. The wrapper is Gradle 9.2.1, which runs on
+   Android Studio's bundled JDK (25). If Android Studio offers to upgrade the Android Gradle Plugin
+   to 9.x, decline for now. That upgrade should be its own deliberate change.
 2. Set `SERVER_BASE_URL` in `Constants.java`. From the emulator, your computer is
    `http://10.0.2.2:5001/`. From a physical phone, use your computer's LAN IP.
 
