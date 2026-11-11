@@ -40,6 +40,7 @@ LIGHT = colors.HexColor("#F2F2F2")
 RULE = colors.HexColor("#808080")
 P1_FILL = colors.HexColor("#FBE5D6")
 
+TIGHT = [("TOPPADDING", (0, 0), (-1, -1), 1.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8)]
 CASE_REF = re.compile(r"TC-[A-Z]+-\d{2}")
 
 
@@ -64,21 +65,23 @@ def register_fonts():
 
 
 def styles():
-    base = ParagraphStyle("body", fontName="Serif", fontSize=10.5, leading=13.5, alignment=TA_JUSTIFY,
-                          spaceAfter=5, bulletFontName="Serif")
+    base = ParagraphStyle("body", fontName="Serif", fontSize=10.5, leading=13, alignment=TA_JUSTIFY,
+                          spaceAfter=4, bulletFontName="Serif")
     s = {
         "body": base,
         "left": ParagraphStyle("left", parent=base, alignment=0),
-        "cell": ParagraphStyle("cell", parent=base, fontSize=9.5, leading=12, alignment=0, spaceAfter=0),
-        "cellb": ParagraphStyle("cellb", parent=base, fontName="Serif-Bold", fontSize=9.5, leading=12,
+        "cell": ParagraphStyle("cell", parent=base, fontSize=9, leading=11, alignment=0, spaceAfter=0),
+        "cellb": ParagraphStyle("cellb", parent=base, fontName="Serif-Bold", fontSize=9.5, leading=11.5,
                                 alignment=0, spaceAfter=0),
-        "small": ParagraphStyle("small", parent=base, fontSize=8.5, leading=10.5, alignment=0, spaceAfter=0),
+        "small": ParagraphStyle("small", parent=base, fontSize=8, leading=9.5, alignment=0, spaceAfter=0),
+        "tiny": ParagraphStyle("tiny", parent=base, fontSize=8, leading=9.5, alignment=0, spaceAfter=0,
+                               textColor=colors.HexColor("#333333")),
         "smallb": ParagraphStyle("smallb", parent=base, fontName="Serif-Bold", fontSize=8.5, leading=10.5,
                                  alignment=0, spaceAfter=0),
         "h1": ParagraphStyle("h1", fontName="Serif-Bold", fontSize=15, leading=19, textColor=NAVY,
                              spaceBefore=6, spaceAfter=8, keepWithNext=1),
         "h2": ParagraphStyle("h2", fontName="Serif-Bold", fontSize=12, leading=15, textColor=NAVY,
-                             spaceBefore=10, spaceAfter=5, keepWithNext=1),
+                             spaceBefore=8, spaceAfter=4, keepWithNext=1),
         "title": ParagraphStyle("title", fontName="Serif-Bold", fontSize=30, leading=36, textColor=NAVY,
                                 alignment=TA_CENTER),
         "subtitle": ParagraphStyle("subtitle", fontName="Serif", fontSize=15, leading=19, alignment=TA_CENTER),
@@ -106,7 +109,7 @@ def md(text: str) -> str:
 class Doc(BaseDocTemplate):
     def __init__(self, path, header):
         super().__init__(str(path), pagesize=letter, leftMargin=0.9 * inch, rightMargin=0.9 * inch,
-                         topMargin=0.95 * inch, bottomMargin=0.85 * inch,
+                         topMargin=0.85 * inch, bottomMargin=0.75 * inch,
                          title="Touchalytics Phase 2 — Test Case Specification",
                          author="Christian Garrelts, Marqus McIntosh, Brendan Kelley",
                          subject="EE418 Software Eng Senior Design", initialFontName="Serif")
@@ -152,7 +155,7 @@ def grid(data, widths, header=True, extra=()):
         ("GRID", (0, 0), (-1, -1), 0.5, RULE), ("FONTNAME", (0, 0), (-1, -1), "Serif"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
     ]
     if header:
         cmds.append(("BACKGROUND", (0, 0), (-1, 0), GREY))
@@ -194,6 +197,50 @@ def compact(ids: list[str]) -> str:
     if run:
         flush()
     return ", ".join(out)
+
+
+def merged_rows(requirements, by_req):
+    """Rows of the requirement matrix: consecutive siblings with the same cases are merged."""
+    rows = []
+    for r in requirements:
+        cs = by_req[r["id"]]
+        parent = r["id"].rsplit(".", 1)[0]
+        if rows and rows[-1][3] == parent and [c["id"] for c in rows[-1][2]] == [c["id"] for c in cs]:
+            rows[-1][0].append(r["id"])
+            rows[-1][1].append(r["text"])
+        else:
+            rows.append(([r["id"]], [r["text"]], cs, parent))
+    rows = collapse_long_runs(rows, requirements, by_req)
+    return [(ids, texts, cs) for ids, texts, cs, _ in rows]
+
+
+def collapse_long_runs(rows, requirements, by_req, minimum=10):
+    """Ten or more siblings (the 30 per-feature requirements) become one row; a case that covers only
+    some of them is listed with those requirement numbers, so the row stays exact."""
+    siblings = defaultdict(list)
+    for r in requirements:
+        siblings[r["id"].rsplit(".", 1)[0]].append(r)
+    out, done = [], set()
+    for row in rows:
+        parent = row[3]
+        group = siblings[parent]
+        if len(group) < minimum:
+            out.append(row)
+            continue
+        if parent in done:
+            continue
+        done.add(parent)
+        ids = [r["id"] for r in group]
+        cases = {}
+        for r in group:
+            for c in by_req[r["id"]]:
+                cases.setdefault(c["id"], (c, []))[1].append(r["id"])
+        labelled = []
+        for c, covered in cases.values():
+            note = "all" if covered == ids else ", ".join(x.rsplit(".", 1)[1] for x in covered)
+            labelled.append({**c, "id": f"{c['id']} ({note})"})
+        out.append((ids, [r["text"] for r in group], labelled, parent))
+    return out
 
 
 def case_order(cases):
@@ -294,7 +341,8 @@ def introduction(story, s, spec, reqs, cases):
     fields = [
         ("Case ID", "Unique identifier, e.g. TC-CA-01. Never reused."),
         ("Title", "What the case shows, stated as the expected behavior."),
-        ("Classification", "Priority, test level, method (automated or manual), environment, and status."),
+("Classification", "Shown under the title: priority, test level, method (automated or manual), "
+                           "environment, and status."),
         ("Requirements", "Requirement numbers verified. Every number appears in the Section 5 matrix."),
         ("Dependency", "Cases that must pass first, and the setup or fixtures needed."),
         ("Input Specification", "The exact data used: values, fixtures (F1–F7), and configuration."),
@@ -344,7 +392,6 @@ def introduction(story, s, spec, reqs, cases):
 
 
 def environment(story, s, spec):
-    story.append(PageBreak())
     story.append(Paragraph("2. Test Environment and Fixtures", s["h1"]))
     story.append(Paragraph("2.1 Environments", s["h2"]))
     story.append(Paragraph(
@@ -376,22 +423,22 @@ def case_table(c, s, prio_names):
            f"Env {c['environment']} · <i>{c['status']}</i>")
     rows = [
         [Paragraph(f'<font color="#1F4E79"><b>{c["id"]}</b></font>', s["cellb"]),
-         Paragraph(f'<font color="#1F4E79"><b>{md(c["title"])}</b></font>', s["cellb"])],
-        [label("Classification"), Paragraph(cls, s["cell"])],
+         [Paragraph(f'<font color="#1F4E79"><b>{md(c["title"])}</b></font>', s["cellb"]),
+          Paragraph(cls, s["tiny"])]],
         [label("Requirements"), Paragraph(compact(c["requirements"]), s["cell"])],
         [label("Dependency"), Paragraph(md(c["dependency"]), s["cell"])],
         [label("Input Specification"), Paragraph(md(c["input"]), s["cell"])],
         [label("Test Steps"), Paragraph(steps, s["cell"])],
         [label("Expected Output"), expected],
     ]
-    t = Table(rows, colWidths=[1.35 * inch, 5.35 * inch])
+    t = Table(rows, colWidths=[1.2 * inch, 5.5 * inch])
     head = P1_FILL if c["priority"] == "P1" else GREY
     t.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, RULE), ("BOX", (0, 0), (-1, -1), 0.9, NAVY),
         ("BACKGROUND", (0, 0), (-1, 0), head), ("BACKGROUND", (0, 1), (0, -1), LIGHT),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     return t
 
@@ -401,8 +448,9 @@ def test_cases(story, s, spec, reqs, cases):
     story.append(Paragraph("3. Test Cases", s["h1"]))
     story.append(Paragraph(
         "Cases are grouped by the requirements section they mainly verify; a case may also verify "
-        "requirements from other sections, as listed in its Requirements row. A shaded header marks a "
-        "P1 (critical-path) case.", s["body"]))
+        "requirements from other sections, as listed in its Requirements row. The line under each title "
+        "gives priority, level, method, environment, and status; a shaded header marks a P1 "
+        "(critical-path) case.", s["body"]))
     prio_names = {p["id"]: p["name"] for p in spec["priorities"]}
     kinds = {x["id"]: x["kind"] for x in reqs["sections"]}
     for n, (key, sec) in enumerate(spec["sections"].items(), 1):
@@ -412,11 +460,10 @@ def test_cases(story, s, spec, reqs, cases):
         story.append(Paragraph(
             f"{len(group)} cases, {p1} of them P1. Requirement type: {kinds[sec['req']].lower()}.", s["body"]))
         for c in group:
-            story += [KeepTogether([case_table(c, s, prio_names)]), Spacer(1, 10)]
+            story += [KeepTogether([case_table(c, s, prio_names)]), Spacer(1, 7)]
 
 
 def critical_path(story, s, cases):
-    story.append(PageBreak())
     story.append(Paragraph("4. Critical-Path Suite", s["h1"]))
     suite, deps = p1_suite(cases)
     story.append(Paragraph(
@@ -429,12 +476,12 @@ def critical_path(story, s, cases):
         rows.append([Paragraph(str(i), s["small"]), Paragraph(f"<b>{c['id']}</b>", s["small"]),
                      Paragraph(md(c["title"]), s["small"]), Paragraph(c["level"], s["small"]),
                      Paragraph(c["environment"], s["small"]),
-                     Paragraph(", ".join(sorted(set(deps[c["id"]]))) or "—", s["small"])])
-    story.append(grid(rows, [0.3 * inch, 0.8 * inch, 3.05 * inch, 0.8 * inch, 0.6 * inch, 1.15 * inch]))
+                     Paragraph(", ".join(sorted(deps[c["id"]])) or "—", s["small"])])
+    story.append(grid(rows, [0.25 * inch, 0.75 * inch, 3.65 * inch, 0.7 * inch, 0.5 * inch, 0.85 * inch],
+                      extra=TIGHT))
 
 
 def traceability(story, s, spec, reqs, cases):
-    story.append(PageBreak())
     story.append(Paragraph("5. Traceability Matrix", s["h1"]))
     by_req = defaultdict(list)
     for c in cases:
@@ -476,30 +523,29 @@ def traceability(story, s, spec, reqs, cases):
         "experience on the phone, TC-CA-05).", s["body"]))
 
     story.append(Paragraph("5.2 Requirement to Test Case", s["h2"]))
-    story.append(Paragraph("Bold case IDs are P1. Requirement wording is abbreviated; the Requirements "
-                           "Book is authoritative.", s["body"]))
+    story.append(Paragraph("Bold case IDs are P1. Consecutive sibling requirements verified by the same "
+                           "cases share a row (e.g. the per-feature requirements of §3.4.1.3). Requirement "
+                           "wording is abbreviated; the Requirements Book is authoritative.", s["body"]))
     rows = [[Paragraph(f"<b>{h}</b>", s["small"]) for h in ("Req", "Requirement", "Test cases")]]
     extra = []
     for sec in reqs["sections"]:
         extra += [("SPAN", (0, len(rows)), (-1, len(rows))), ("BACKGROUND", (0, len(rows)), (-1, len(rows)), LIGHT)]
         rows.append([Paragraph(f'<font color="#1F4E79"><b>§{sec["id"]} {sec["title"]}</b></font> '
                                f'<i>({sec["kind"]})</i>', s["small"]), "", ""])
-        for r in sec["requirements"]:
-            cs = ", ".join(f"<b>{c['id']}</b>" if c["priority"] == "P1" else c["id"] for c in by_req[r["id"]])
-            rows.append([Paragraph(r["id"], s["small"]), Paragraph(md(r["text"]), s["small"]),
+        for ids, texts, cs in merged_rows(sec["requirements"], by_req):
+            cs = ", ".join(f"<b>{c['id']}</b>" if c["priority"] == "P1" else c["id"] for c in cs)
+            rid = f"{ids[0]} – {ids[-1]}" if len(ids) > 1 else ids[0]
+            if len(ids) >= 10:
+                texts = [f"{len(ids)} named features: " + ", ".join(x[0].lower() + x[1:] for x in texts)]
+            rows.append([Paragraph(rid, s["small"]), Paragraph("; ".join(md(x) for x in texts), s["small"]),
                          Paragraph(cs or '<font color="red">NOT COVERED</font>', s["small"])])
-    story.append(grid(rows, [0.75 * inch, 3.75 * inch, 2.2 * inch], extra=extra))
-
-    story.append(Paragraph("5.3 Test Case to Requirement", s["h2"]))
-    rows = [[Paragraph(f"<b>{h}</b>", s["small"]) for h in ("Case", "Pri", "Requirements verified")]]
-    for c in cases:
-        rows.append([Paragraph(c["id"], s["small"]), Paragraph(c["priority"], s["small"]),
-                     Paragraph(compact(c["requirements"]), s["small"])])
-    story.append(grid(rows, [0.9 * inch, 0.45 * inch, 5.35 * inch]))
+    story.append(grid(rows, [1.05 * inch, 3.6 * inch, 2.05 * inch], extra=extra + TIGHT))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph("The reverse direction, test case to requirements, is the Requirements row of "
+                           "each case in Section 3.", s["body"]))
 
 
 def notes(story, s, reqs):
-    story.append(PageBreak())
     story.append(Paragraph("6. Excluded Requirements and Deviations", s["h1"]))
     story.append(Paragraph("6.1 Requirements Struck in Rev 2", s["h2"]))
     story.append(Paragraph(
