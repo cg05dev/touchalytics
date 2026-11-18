@@ -92,6 +92,37 @@ def test_legacy_checks_split_features_into_phase1_and_phase2_only():
     )
 
 
+def test_retrain_requires_admin_token_and_documents_401():
+    spec = load_openapi()
+    retrain = spec["paths"]["/model/retrain"]["post"]
+    assert retrain["security"] == [{"adminToken": []}]
+    assert "401" in retrain["responses"]
+    scheme = spec["components"]["securitySchemes"]["adminToken"]
+    assert (scheme["type"], scheme["in"], scheme["name"]) == ("apiKey", "header", "X-Admin-Token")
+    assert "UNAUTHORIZED" in spec["components"]["schemas"]["Error"]["properties"]["error"]["enum"]
+
+
+def test_only_retrain_is_guarded():
+    spec = load_openapi()
+    guarded = [
+        f"{method.upper()} {path}"
+        for path, ops in spec["paths"].items()
+        for method, op in ops.items()
+        if isinstance(op, dict) and "security" in op
+    ]
+    assert guarded == ["POST /model/retrain"]
+    assert "security" not in spec  # no global requirement
+
+
+def test_decision_ids_cited_in_contract_exist_in_decision_log():
+    from contract import ROOT
+
+    cited = set(re.findall(r"decisions\.md (D\d+)", (ROOT / "api" / "openapi.yaml").read_text()))
+    logged = set(re.findall(r"^### (D\d+)\.", (ROOT / "docs" / "decisions.md").read_text(), re.MULTILINE))
+    assert cited, "expected the contract to cite decisions"
+    assert cited <= logged, f"cited but not logged: {sorted(cited - logged)}"
+
+
 def test_seeded_use_cases_match_contract_examples():
     sql = load_schema_sql()
     seeded = re.findall(r"^\s+\('([a-z0-9-]+)',", sql, re.MULTILINE)
