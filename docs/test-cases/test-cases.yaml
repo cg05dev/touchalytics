@@ -1,0 +1,1276 @@
+# Touchalytics Phase 2: test case specification (source of docs/test-case-specification.pdf).
+# Build:  python docs/test-cases/build.py   Check:  pytest tests/test_test_cases.py
+#
+# Every case has the rubric's key elements: Case ID, Title, Dependency, Input Specification,
+# Test Steps, and Expected Output. It also has a priority, a level, the requirements it
+# verifies, and its automation status. Inline markup: `code` and **bold**.
+
+meta:
+  title: Touchalytics Phase 2
+  subtitle: Test Case Specification
+  course: EE418 — Software Eng Senior Design
+  authors: [Christian Garrelts, Marqus McIntosh, Brendan Kelley]
+  revision: Revision 1
+  date: November 11, 2026
+  baseline: Requirements Book Rev 2 (October 27, 2026) and Software Design Document
+
+priorities:
+  - id: P1
+    name: Critical path
+    text: Capture → extract → queue → upload → count and mode → authenticate → window → lock, plus data integrity and security. These must pass before any demo or data collection.
+  - id: P2
+    name: Important
+    text: Required behavior off the critical path, such as filters, updates, configuration, and evaluation detail.
+  - id: P3
+    name: Supporting
+    text: Usability, presentation, and maintainability checks.
+
+levels:
+  - {id: Unit, text: "One class or function in isolation (JVM or pytest)."}
+  - {id: Integration, text: "Two or more components together, e.g. service + MySQL, or app + mock server."}
+  - {id: System, text: "The whole app, service, and database, driven as a user would."}
+  - {id: Performance, text: "Timing or load measurement against a stated limit."}
+  - {id: Inspection, text: "Review of source, build output, configuration, or history."}
+  - {id: Evaluation, text: "Analysis of collected real data that produces a reported result."}
+
+environments:
+  - id: E1
+    name: JVM unit
+    text: "`./gradlew testDebugUnitTest` in `android/`; no device. `MockWebServer` stands in for the service where a test needs controlled responses."
+  - id: E2
+    name: Service integration
+    text: "pytest with the Flask test client against a throwaway `mysql:8.4` container (Podman or Docker) loaded from `db/schema.sql`. Already used by `tests/test_schema.py`."
+  - id: E3
+    name: Emulator
+    text: "Medium Phone API 37 emulator; service and MySQL on the host, reached at `10.0.2.2:5001`."
+  - id: E4
+    name: Evaluation phone
+    text: "Brendan's Android phone over USB with `adb reverse tcp:5001 tcp:5001`; service and MySQL on the evaluation laptop (decision D11). Real-finger data comes only from here."
+  - id: E5
+    name: Inspection
+    text: Source tree, build outputs, APK, database grants, and git history; nothing runs.
+  - id: E6
+    name: Deployment
+    text: "The service on a host reachable over a network, behind a TLS reverse proxy. Used only if the service is deployed beyond the evaluation laptop."
+
+fixtures:
+  - id: F1
+    name: Worked stroke
+    text: "The example in `docs/feature-definitions.md` §5. Five raw samples, one with a repeated timestamp; the previous accepted stroke ended at t = 600; rotation 0. The expected 30 values are in §4 of that document."
+  - id: F2
+    name: Valid stroke payload
+    text: "A `StrokeInput` JSON body: new UUID `clientStrokeId`, `useCase` swipe-game, `startTime` 1793030400000, `endTime` +40 ms, `features` = the F1 values, `points` = F1's four cleaned points with t = 0, 10, 20, 40."
+  - id: F3
+    name: Training dataset
+    text: "Generated with seed 42. Users 1–10 each have 60 Phase 2 strokes, split evenly over the three use cases and drawn from separate per-user distributions. User 40 has 40 Phase 2 strokes. User 41 has 50 legacy rows only. User 42 has 50 legacy rows and 55 Phase 2 strokes."
+  - id: F4
+    name: Synthetic Phase 1 export
+    text: "JSON in the Firebase Realtime Database export shape: users \"201\" and \"202\" with 50 records each (the 11 Phase 1 keys plus `userID`), keyed by Firebase push IDs. No real user data."
+  - id: F5
+    name: Capacity dataset
+    text: "50 users × 2,000 strokes = 100,000 strokes with 30 points each (3,000,000 `touch_points` rows), generated. This is the volume Req 9.2.1 names."
+  - id: F6
+    name: Recorded evaluation sessions
+    text: "Real strokes on the evaluation phone (E4): at least 5 participants with at least 80 strokes each across all three use cases. Plus at least 10 handoff sessions, in which the genuine user swipes at least 10 times and an impostor then swipes at least 15 times, with the swiper label recorded."
+  - id: F7
+    name: Injection strings
+    text: "Five strings: (1) `12 OR 1=1`  (2) `12;DROP TABLE strokes`  (3) `1); DELETE FROM users; --`  (4) `news' OR '1'='1`  (5) `1 UNION SELECT 1`"
+
+sections:
+  UC: {req: "2", title: Flexible Swipe Use Cases}
+  FX: {req: "3", title: Expanded Feature Extraction}
+  SC: {req: "4", title: Data Logging and Session Control}
+  DB: {req: "5", title: Relational Data Store}
+  API: {req: "6", title: REST Web Service}
+  ML: {req: "7", title: Machine Learning Authentication}
+  CA: {req: "8", title: Continuous Authentication}
+  NF: {req: "9", title: Non-Functional Requirements}
+  INT: {req: "10", title: Requirement Interactions (End-to-End)}
+
+cases:
+  # ---------------------------------------------------------------- §2 Use cases
+  - id: TC-UC-01
+    title: The selector offers news, image comparison, and the swipe game
+    priority: P2
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["2.4.1", "2.4.1.1", "2.4.1.2", "2.4.1.3", "2.4.3"]
+    dependency: "TC-SC-02 (login works). Service and MySQL running."
+    input: "User ID 12, any stored count. The use-case registry holds news, image-comparison, and swipe-game."
+    steps:
+      - Log in as 12.
+      - Before swiping, open the use-case selector in the toolbar.
+      - Choose News and scroll with three vertical swipes.
+      - Choose Image Comparison and swipe left and right twice.
+      - Choose Swipe Game and swipe across at least three moving targets.
+      - Reopen the selector and switch back to News.
+    expected:
+      - No stroke is captured until a use case is chosen. The selector lists exactly the three use cases.
+      - News loads the WebView and scrolls, as in Phase 1.
+      - Image Comparison moves to the next or previous image pair on each horizontal swipe.
+      - Swipe Game shows moving targets, and a swipe that crosses a target registers a hit.
+      - The use case can be changed in the middle of a session.
+
+  - id: TC-UC-02
+    title: Strokes carry the active use case, and switching keeps count and authentication state
+    priority: P1
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["2.4.3", "2.4.3.1", "2.4.4", "2.4.4.1", "2.4.5.1"]
+    dependency: "TC-UC-01. User 12 seeded with 40 Phase 2 strokes. User 13 seeded with 60 strokes and present in the current model."
+    input: "Users 12 (enrollment, 40 strokes) and 13 (verification). Four swipes for user 12; four for user 13."
+    steps:
+      - "Log in as 12. Choose Image Comparison and make 2 swipes."
+      - "Switch to Swipe Game and make 2 swipes."
+      - "Run `SELECT use_case, COUNT(*) FROM strokes WHERE user_id = 12 AND is_legacy = FALSE GROUP BY use_case`."
+      - "Log in as 13. Choose News and make 3 swipes; note the Match and No match counters."
+      - "Switch to Image Comparison and make 1 swipe."
+    expected:
+      - "The status strip names the active use case in every screen."
+      - "User 12's count goes 40 → 41 → 42 → 43 → 44 with no reset at the switch. The two new image-comparison rows precede the two new swipe-game rows."
+      - "Every stored `use_case` is one of news, image-comparison, or swipe-game."
+      - "For user 13 the counters and the authentication window carry across the switch: after the 4th swipe they equal the values after the 3rd plus one result."
+
+  - id: TC-UC-03
+    title: Only SwipeCaptureLayout reads MotionEvent data
+    priority: P2
+    level: Inspection
+    method: Automated
+    environment: E5
+    status: Planned
+    requirements: ["2.4.2", "2.4.2.1", "10.1"]
+    dependency: "Android source of the build under test."
+    input: "`android/app/src/main/java/**`. Patterns: `MotionEvent.get(X|Y|RawX|RawY|Pressure|Size|Orientation|EventTime|Historical*)`, `setOnTouchListener`, and `onTouchEvent` overrides."
+    steps:
+      - Scan the source tree for the patterns (a JVM test or script in the test suite).
+      - For each class listed in `UseCaseRegistry`, list its imports.
+    expected:
+      - "Matches appear only in `SwipeCaptureLayout` and its tests. The scan exits non-zero if any other file matches."
+      - "No use-case class imports the extractor, `StrokeQueue`, `UploadWorker`, or API-client packages. The game gets points only through `TouchPointListener`."
+
+  - id: TC-UC-04
+    title: A new use case needs only a class, a registry entry, and a use_cases row
+    priority: P3
+    level: Integration
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["2.4.2.2", "2.4.4.1"]
+    dependency: "TC-UC-03 passes. Schema loaded."
+    input: "Test use case `card-sort` (a trivial swipe-to-dismiss screen) on a scratch branch."
+    steps:
+      - "Before registering it, upload a card-sort stroke (F2 with `useCase` card-sort)."
+      - "Add the `CardSort` class and its `UseCaseRegistry` entry. Run `INSERT INTO use_cases (name) VALUES ('card-sort')`."
+      - Diff the branch against main.
+      - Build, log in, choose Card Sort, and swipe 3 times.
+    expected:
+      - "Step 1 returns 400 naming `useCase`, and stores nothing."
+      - "The diff touches only the new class, the registry, and the SQL insert. Extractor, queue, API client, service, and trainer files are unchanged."
+      - "The 3 strokes are stored with `use_case` = card-sort and are authenticated like any other stroke."
+
+  - id: TC-UC-05
+    title: Capture keeps every batched ACTION_MOVE sample while the game animates
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E3
+    status: Planned
+    requirements: ["2.4.5.2", "4.4.2", "9.5.2"]
+    dependency: "`SwipeCaptureLayout` hosting the swipe-game view with targets animating. A fake `StrokeSink`."
+    input: "A synthetic gesture built with `MotionEvent.obtain` and `addBatch`: 1 DOWN, then 30 MOVE events each carrying 3 historical samples, then 1 UP. Times are 4 ms apart."
+    steps:
+      - Start the swipe-game screen with targets animating.
+      - Dispatch the gesture to `SwipeCaptureLayout` on the UI thread.
+      - Read the `RawStroke` delivered to the fake `StrokeSink`.
+      - Repeat 20 times while recording frame times.
+    expected:
+      - "Each `RawStroke` has 122 points (1 + 30 × 4 + 1) in dispatch order, with matching x, y, t, pressure, size, and orientation."
+      - "The game view still receives the events and registers hits, so capture does not consume them."
+      - "`StrokeSink` runs off the UI thread, and no frame exceeds 16.7 ms because of capture."
+
+  # ---------------------------------------------------------------- §3 Feature extraction
+  - id: TC-FX-01
+    title: The extractor reproduces the worked example exactly
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["3.4.1", "3.4.1.1", "3.4.1.3.1", "3.4.1.3.2", "3.4.1.3.3", "3.4.1.3.4", "3.4.1.3.5",
+                   "3.4.1.3.6", "3.4.1.3.7", "3.4.1.3.8", "3.4.1.3.9", "3.4.1.3.10", "3.4.1.3.11",
+                   "3.4.1.3.12", "3.4.1.3.13", "3.4.1.3.14", "3.4.1.3.15", "3.4.1.3.16", "3.4.1.3.17",
+                   "3.4.1.3.18", "3.4.1.3.19", "3.4.1.3.20", "3.4.1.3.21", "3.4.1.3.22", "3.4.1.3.23",
+                   "3.4.1.3.24", "3.4.1.3.25", "3.4.1.3.26", "3.4.1.3.27", "3.4.1.3.28", "3.4.1.3.29",
+                   "3.4.1.3.30", "3.4.5"]
+    dependency: "`docs/feature-definitions.md` (formulas). Fixture F1."
+    input: "F1: five raw samples including one repeated timestamp; previous stroke end t = 600; rotation 0."
+    steps:
+      - "Build `StrokeData` from F1 and call `StrokeFeatureExtractor.extract`."
+      - "Compare each output value with the Example column of `feature-definitions.md` §4."
+      - "Compare the output order with `FeatureName.values()`."
+    expected:
+      - "The result is a `FeatureVector` (not `Rejected`) with 30 values in FEATURE_ORDER."
+      - "Every value matches the documented example within a relative 10<super>−9</super>, e.g. `trajectoryLength` 251.4718516, `largestDeviation` 12, `interStrokeTime` 400."
+      - "The repeated-timestamp sample is dropped, so the mid point is raw sample 3."
+
+  - id: TC-FX-02
+    title: Feature order and the Phase 1 subset agree across app, contract, service, and database
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E1 + E2
+    status: Partially implemented
+    requirements: ["3.4.5", "3.4.1.2", "10.2"]
+    dependency: "`api/openapi.yaml`, `db/schema.sql`, the `FeatureName` enum, and the server's `FEATURE_ORDER`."
+    input: The four feature definitions.
+    steps:
+      - "Read the `FeatureVector` property order and `x-phase1` markers from `api/openapi.yaml`."
+      - "Compare that order with `FeatureName.values()`, the server's `FEATURE_ORDER`, and the `strokes` columns (snake_case)."
+      - Compare the trainer's baseline feature list with the `x-phase1` set.
+    expected:
+      - All four orders are identical (30 names).
+      - "Exactly 11 features are marked Phase 1: startX, startY, stopX, stopY, midStrokePressure, midStrokeArea, directionEndToEnd, averageDirection, averageVelocity, strokeDuration, and pairwiseVelocity50. The baseline uses exactly these 11."
+      - "Any rename or reorder fails the test. The contract-against-schema part is already in `tests/test_contract.py`."
+
+  - id: TC-FX-03
+    title: Strokes that cannot yield 30 finite features are rejected and never uploaded
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E1 + E3
+    status: Planned
+    requirements: ["3.4.2", "4.4.2.1", "10.4"]
+    dependency: TC-FX-01.
+    input: "(a) 3 points; (b) 5 raw points, two of which repeat a timestamp (3 after cleaning); (c) a closed loop whose first and last points coincide; (d) 4 points with pressure = NaN at the mid point."
+    steps:
+      - Call `extract` on (a)–(d).
+      - "On the emulator, deliver (a) and (c) through `SwipeCaptureLayout` → `StrokeSink` with the network on."
+      - Check the `StrokeQueue` size, the server count, and the status strip.
+    expected:
+      - "Each returns `Rejected` with a reason: fewer than 4 points, zero-length end-to-end line, or non-finite value."
+      - Nothing is queued or uploaded. The server count and the on-screen count are unchanged.
+      - No partial vector is ever produced.
+
+  - id: TC-FX-04
+    title: Formulas behave correctly at their boundaries
+    priority: P2
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["3.4.1.3.5", "3.4.1.3.9", "3.4.1.3.23", "3.4.1.3.27", "3.4.1.3.28", "3.4.1.3.30", "3.4.2"]
+    dependency: TC-FX-01.
+    input: "(a) a straight line of 6 points stepping (3, 4); (b) 5 points straddling the negative x-axis, with segment angles near +π and −π; (c) constant pressure 1.0, as on the emulator; (d) the first stroke after login; (e) the F1 stroke with rotation 1."
+    steps:
+      - Extract features for (a)–(e).
+      - Compare with the expected values below.
+    expected:
+      - "(a) `largestDeviation` 0, `meanResultantLength` 1, `endToEndRatio` 1."
+      - "(b) |`averageDirection`| ≈ π, the circular mean. Phase 1's arithmetic mean would give ≈ 0."
+      - "(c) `midStrokePressure` = 1.0 and the stroke is accepted (assumption 3.2.2)."
+      - "(d) `interStrokeTime` = 0 (glossary 3.3.4)."
+      - "(e) `phoneOrientation` = 1."
+
+  - id: TC-FX-05
+    title: One extractor serves every use case
+    priority: P2
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["3.4.4", "10.1", "10.2"]
+    dependency: "TC-FX-01, TC-UC-03."
+    input: "F1's raw points delivered three times through `StrokeSink`, tagged news, image-comparison, and swipe-game, with the same previous-stroke time."
+    steps:
+      - Deliver the three strokes.
+      - Compare the three queued payloads.
+    expected:
+      - "The three feature vectors are identical. Only `useCase` differs."
+      - "No use-case class contains feature code (confirmed by TC-UC-03)."
+
+  - id: TC-FX-06
+    title: The Android extractor matches the reference implementation on generated strokes
+    priority: P2
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["3.4.1", "3.4.1.1"]
+    dependency: "`tests/reference_features.py`, which is already tested against the definitions document."
+    input: "1,000 random strokes (4–200 points, seed 42) with expected vectors written to a JSON fixture by `tests/reference_features.py`."
+    steps:
+      - Generate the fixture.
+      - The JVM test extracts every stroke.
+      - Compare each vector with the fixture.
+    expected:
+      - "Every value agrees within a relative 10<super>−9</super> (absolute 10<super>−12</super> near zero)."
+      - Strokes the reference rejects are also rejected, with the same reason.
+
+  # ---------------------------------------------------------------- §4 Session control
+  - id: TC-SC-01
+    title: Invalid user IDs are rejected on the device before any network call
+    priority: P2
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["4.4.1"]
+    dependency: None.
+    input: "Empty, spaces only, `0`, `-3`, `abc`, `12a`, `1.5`, `2147483648`; control `12`."
+    steps:
+      - Submit each value to the login view model.
+      - Count the requests received by `MockWebServer`.
+    expected:
+      - "Each invalid value shows an inline error naming the problem (empty, not positive, not a number, too large), and the capture screen does not open."
+      - "`MockWebServer` receives no request for any invalid value. The control `12` proceeds to `POST /users`."
+
+  - id: TC-SC-02
+    title: Login registers new IDs and resumes the server-side count for returning IDs
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E3
+    status: Planned
+    requirements: ["4.4.1", "4.4.1.1", "4.4.1.2", "4.4.3", "6.4.1.1"]
+    dependency: "TC-API-01, TC-API-05. Service and MySQL running. User 12 seeded with 47 Phase 2 strokes; user 77 absent."
+    input: "IDs 77 (new) and 12 (returning)."
+    steps:
+      - Log in as 77 and record the requests in the service log.
+      - Clear the app's data in Android settings, then log in as 12.
+    expected:
+      - "77: `POST /users` returns 201, then `GET /users/77/count` returns count 0 and required 50. The strip reads Enrollment 0/50, and registration happens before any upload."
+      - "12: `POST /users` returns 200 and the strip reads Enrollment 47/50, although the app's data was cleared. The count therefore comes from the server."
+
+  - id: TC-SC-03
+    title: Enrollment uploads without classifying, then verification starts at 50 without restart
+    priority: P1
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["4.4.3", "4.4.3.1", "4.4.3.2", "4.4.6.1", "4.4.6.2", "10.3"]
+    dependency: "TC-SC-02. At least two other users enrolled, so a model is current (otherwise 503, decision D2)."
+    input: "User 12 with 47 stored strokes; four valid swipes in News."
+    steps:
+      - Log in as 12.
+      - Swipe three times, watching the status strip and the service log.
+      - Swipe a fourth time.
+    expected:
+      - "Swipes 1–3 are each uploaded (201) and followed by a count read. The strip reads 48/50, then 49/50, then switches to Verification · Match 0 · No match 0, with no restart or prompt."
+      - "No `/authenticate` call is made for swipes 1–3."
+      - "Swipe 4 is uploaded and sent to `/authenticate` exactly once, and one counter increments."
+
+  - id: TC-SC-04
+    title: Every sample is recorded with all its fields, plus the phone orientation
+    priority: P2
+    level: Integration
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["4.4.2", "4.4.2.2", "5.4.2.3"]
+    dependency: TC-UC-05.
+    input: "One long diagonal swipe in portrait and one in landscape (rotation 1)."
+    steps:
+      - "Enable the debug log of delivered samples in `SwipeCaptureLayout`."
+      - Make the two swipes.
+      - "Query `touch_points` and `strokes` for both strokes."
+    expected:
+      - "The number of `touch_points` rows equals the logged samples (DOWN, every MOVE including historical, UP). `seq` runs 0 … n−1, and t starts at 0 and increases."
+      - "Every row has x, y, t, pressure, size, and orientation, with no NULLs."
+      - "`phone_orientation` is 0 for the portrait stroke and 1 or 3 for the landscape stroke."
+
+  - id: TC-SC-05
+    title: Strokes captured offline are queued, shown as pending, and uploaded in order
+    priority: P1
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["4.4.4", "4.4.4.1", "4.4.6.4", "6.4.5", "10.4"]
+    dependency: TC-SC-03.
+    input: "User 12 in enrollment with 30 strokes. Five swipes made while the service is stopped."
+    steps:
+      - Stop the service, or turn on airplane mode.
+      - Make 5 swipes in Swipe Game while watching the status strip.
+      - Restart the service or restore the network, and wait 30 s.
+      - "Query user 12's strokes ordered by `stroke_id`."
+    expected:
+      - "The strip shows Pending 1 through Pending 5. No swipe is reported as uploaded, and no error dialog blocks swiping."
+      - After reconnecting, pending returns to 0 and the count reads 35/50.
+      - "The order of the five new rows matches capture order (`started_at` ascending), with none duplicated or missing."
+
+  - id: TC-SC-06
+    title: Queue rows are deleted only after confirmation, and retries are idempotent
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E1 + E2
+    status: Planned
+    requirements: ["4.4.4.2", "9.6.1", "10.4"]
+    dependency: "TC-API-02 (idempotent insert)."
+    input: "One queued stroke with `clientStrokeId` U. `MockWebServer` script: (1) accept the request, then disconnect before responding; (2) return 500; (3) proxy to the real service, which returns 201; (4) a forced re-send, which returns 200 with the same `strokeId`."
+    steps:
+      - "Run `UploadWorker` through the script."
+      - Check the queue and the database after each attempt.
+    expected:
+      - After (1) and (2) the row stays queued and is retried with backoff.
+      - After (3) the row is deleted.
+      - "The database holds exactly one stroke with `client_stroke_id` U, even after (4)."
+
+  - id: TC-SC-07
+    title: A stroke rejected with 400 is shown as failed and does not block the queue
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["6.4.5", "4.4.6.4"]
+    dependency: TC-SC-06.
+    input: "Three queued strokes. `MockWebServer` returns 201, then 400 (`VALIDATION_ERROR`, field `features.startX`), then 201."
+    steps:
+      - "Run `UploadWorker`."
+      - Inspect the queue and the status strip.
+    expected:
+      - Strokes 1 and 3 leave the queue. Stroke 2 is marked failed and kept for inspection.
+      - "The strip shows Failed 1: neither pending forever nor silent."
+      - Stroke 2 does not count toward enrollment.
+
+  - id: TC-SC-08
+    title: Rotation, backgrounding, and process death keep the session state
+    priority: P1
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["4.4.5"]
+    dependency: TC-SC-05.
+    input: "User 13 in verification showing Match 3 · No match 1, with 2 pending strokes (service stopped)."
+    steps:
+      - Rotate portrait → landscape → portrait.
+      - Press Home, open another app, and return.
+      - "Background the app, run `adb shell am kill com.project.touchalytics`, and reopen it from Recents."
+      - Restart the service.
+    expected:
+      - "After steps 1–3, the user ID (13), the mode (Verification), the counters (3 / 1), and Pending 2 are unchanged, and the app never returns to login."
+      - After step 4 the two pending strokes upload, leaving Pending 0.
+
+  - id: TC-SC-09
+    title: The status strip is visible in every use case and never covers the swipe area
+    priority: P3
+    level: System
+    method: Automated
+    environment: E3
+    status: Planned
+    requirements: ["4.4.6.3", "8.4.6.2"]
+    dependency: TC-UC-01.
+    input: "Each use case in portrait and landscape, in enrollment and in verification (12 combinations)."
+    steps:
+      - Open each combination (Espresso).
+      - "Read the on-screen bounds of the status strip and of `SwipeCaptureLayout`."
+      - Save a screenshot of each combination for review.
+    expected:
+      - The strip is visible in all 12 combinations.
+      - "The strip's bounds never intersect `SwipeCaptureLayout`."
+      - In verification only the counters are shown. The authentication window is not drawn over the swipe area.
+
+  # ---------------------------------------------------------------- §5 Database
+  - id: TC-DB-01
+    title: The schema provides the required tables and columns
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Implemented
+    requirements: ["5.4.2", "5.4.2.1", "5.4.2.2", "5.4.2.3", "5.4.2.4"]
+    dependency: None.
+    input: "`db/schema.sql` loaded into an empty MySQL 8.4 database."
+    steps:
+      - Load the schema.
+      - "Query `information_schema` for tables and columns."
+    expected:
+      - "Tables `users`, `use_cases`, `strokes`, `touch_points`, `model_versions`, and `auth_events` exist."
+      - "`users` has `user_id` and `registered_at`. `strokes` has user, use case, start and end times, `is_legacy`, and 30 DOUBLE feature columns in FEATURE_ORDER. `touch_points` has `stroke_id`, `seq`, x, y, t, pressure, size, and orientation. `model_versions` has training time, user count, sample count, accuracy, FAR, and FRR."
+      - "Automated in `tests/test_schema.py`."
+
+  - id: TC-DB-02
+    title: A Phase 2 stroke must carry all 30 features
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Implemented
+    requirements: ["5.4.2.2", "7.4.2", "10.6"]
+    dependency: TC-DB-01.
+    input: "30 inserts, each a valid Phase 2 row with one different feature set to NULL, plus one control row with all 30 features."
+    steps:
+      - Insert the control row.
+      - Insert each of the 30 incomplete rows.
+    expected:
+      - The control row is stored.
+      - "All 30 incomplete rows are rejected with error 3819 by `chk_strokes_phase2_complete`."
+
+  - id: TC-DB-03
+    title: Foreign keys reject orphan rows, and deleting a user cascades
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Implemented
+    requirements: ["5.4.3"]
+    dependency: TC-DB-01.
+    input: "A stroke for absent user 999; a stroke with use case `not-registered`; a touch point for absent stroke 987654321; an auth event for absent model version 999999. Separately, user 12 with one stroke and one point."
+    steps:
+      - Attempt each orphan insert.
+      - Delete user 12.
+    expected:
+      - Each orphan insert is rejected with error 1452.
+      - "Deleting user 12 removes their stroke and its point (decision D7)."
+
+  - id: TC-DB-04
+    title: A stroke and its points are stored atomically, at the database and the service level
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Partially implemented
+    requirements: ["5.4.4", "5.4.4.1", "6.4.2.3", "10.4"]
+    dependency: "TC-DB-01, TC-API-02."
+    input: "(a) SQL: a stroke row, point 0, and an invalid point 1 (t = −1) in one transaction. (b) Service: F2 for user 12, with a fault injected in the repository after the second point insert."
+    steps:
+      - "(a) Execute, then roll back."
+      - "(b) `POST /users/12/strokes` with the fault enabled, then again without it."
+    expected:
+      - "(a) After the rollback, no stroke with that `client_stroke_id` and no points remain. Implemented in `tests/test_schema.py`."
+      - "(b) The faulted request returns 500 `INTERNAL_ERROR`, and the `strokes` and `touch_points` row counts are unchanged. The retry returns 201."
+
+  - id: TC-DB-05
+    title: The login count query uses the user index
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Partially implemented
+    requirements: ["5.4.5", "9.2.1"]
+    dependency: TC-DB-01.
+    input: "An empty schema for the plan check; F5 for the full-volume check."
+    steps:
+      - "`EXPLAIN SELECT COUNT(*) FROM strokes WHERE user_id = 12 AND is_legacy = FALSE`."
+      - "Repeat with `EXPLAIN ANALYZE` on F5."
+    expected:
+      - "The chosen key is `idx_strokes_user_legacy_use_case`. The plan check is implemented in `tests/test_schema.py`."
+      - "On F5, rows examined ≈ that user's strokes (≤ 2,000 of 100,000), not a full scan."
+
+  - id: TC-DB-06
+    title: The Phase 1 Firebase export migrates once, as legacy rows
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["5.4.6", "5.4.6.1", "10.6"]
+    dependency: TC-DB-01.
+    input: "F4, the synthetic export with 2 users × 50 records."
+    steps:
+      - Run the migration script on F4.
+      - Compare every row with its JSON record.
+      - Run the script again.
+      - Attempt a manual legacy insert with one Phase 2-only column set to 0.
+    expected:
+      - "100 rows, each with `is_legacy` TRUE, `use_case` news, `legacy_key` = the push key, and `client_stroke_id` NULL."
+      - "The 11 values equal the JSON (`pairwiseVelocityPercentile` → `pairwise_velocity_50`), and the 19 Phase 2-only columns are NULL."
+      - "`started_at` and `ended_at` are derived from the push-key time and `strokeDuration`."
+      - "The second run inserts 0 rows and reports 100 duplicates skipped."
+      - "The zero-filled insert is rejected by `chk_strokes_legacy_new_features_null`."
+
+  - id: TC-DB-07
+    title: Firebase is gone from the stroke path
+    priority: P1
+    level: Inspection
+    method: Automated
+    environment: E5
+    status: Planned
+    requirements: ["5.4.1", "5.4.1.1", "7.4.1"]
+    dependency: None.
+    input: "The Android build, plus the `server/` service and trainer source."
+    steps:
+      - "Run `./gradlew :app:dependencies --configuration releaseRuntimeClasspath`."
+      - "Read the plugin list in `android/app/build.gradle.kts`."
+      - "Search `server/` for firebase, excluding the migration script, which reads a JSON file."
+    expected:
+      - "There is no `firebase-database` dependency and no `google-services` plugin, and the build needs no `google-services.json`."
+      - "The service and trainer have no `firebase_admin` import, and `requirements.txt` does not list it."
+
+  - id: TC-DB-08
+    title: Only the service account reaches the database, and the app holds no credential
+    priority: P1
+    level: Inspection
+    method: Manual
+    environment: E2 + E5
+    status: Planned
+    requirements: ["5.4.7", "9.3.2", "9.4.1", "6.4.1"]
+    dependency: "The database accounts setup script has been run."
+    input: "The release APK, the MySQL accounts, and the service's `.env`."
+    steps:
+      - "Unzip the APK and search its classes and resources for jdbc, mysql, 3306, and the service account's name and password."
+      - "Run `SHOW GRANTS` for every MySQL account."
+      - Try to connect to MySQL from another machine on the network.
+      - "Log in as the team reader account and `SELECT` from `strokes`."
+    expected:
+      - "The APK holds no database driver, host, or credential. Its only server address is the REST base URL."
+      - "The service account has SELECT, INSERT, UPDATE, and DELETE on the touchalytics schema only, and no other account can write."
+      - "MySQL accepts only local connections (bound to 127.0.0.1)."
+      - The team reader can read the pseudonymized view but is denied on raw tables.
+
+  # ---------------------------------------------------------------- §6 REST API
+  - id: TC-API-01
+    title: POST /users registers IDs idempotently and rejects invalid ones
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.1", "6.4.2", "6.4.2.1"]
+    dependency: TC-DB-01.
+    input: |-
+      `{"userId": 12}` twice. Invalid bodies: `{"userId": 0}`, `{"userId": -1}`, `{"userId": "12"}`, `{"userId": 1.5}`, `{"userId": 2147483648}`, `{}`, `{"userId": 12, "extra": 1}`, and a non-JSON body.
+    steps:
+      - Send the valid body twice.
+      - Send each invalid body, counting `users` rows before and after.
+    expected:
+      - "The first call returns 201 with `userId` and `registeredAt`. The second returns 200 with the same `registeredAt`."
+      - "Every invalid body returns 400 `VALIDATION_ERROR` naming the field (`userId`, or the body), and the `users` table is unchanged."
+
+  - id: TC-API-02
+    title: POST /users/{id}/strokes stores a stroke once and returns its ID
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1", "6.4.1.2", "4.4.4.2", "5.4.4"]
+    dependency: TC-API-01.
+    input: "F2 for registered user 12; the same F2 again; F2 for unregistered user 999."
+    steps:
+      - Send each request in turn.
+      - "Count the `strokes` and `touch_points` rows after each."
+    expected:
+      - "First: 201 with `strokeId` S and `clientStrokeId` U, and one stroke row with 4 point rows."
+      - "Repeat: 200 with `strokeId` S, and still one row (idempotent)."
+      - "User 999: 404 `NOT_FOUND`, and nothing is stored."
+
+  - id: TC-API-03
+    title: Invalid stroke payloads return 400 naming the field, and write nothing
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.2", "6.4.2.1", "3.4.5", "2.4.4.1"]
+    dependency: TC-API-02.
+    input: |-
+      Variants of F2, each with the field the error must name: (a) `phoneOrientation` removed → `features.phoneOrientation`; (b) `startX` = "abc" → `features.startX`; (c) `startX` = "NaN" → `features.startX`; (d) an extra feature `pressure2` → `features.pressure2`; (e) `useCase` "chess" → `useCase`; (f) only 3 points → `points`; (g) `endTime` before `startTime` → `endTime`; (h) `features` as a 30-element array → `features`; (i) `clientStrokeId` "not-a-uuid" → `clientStrokeId`.
+    steps:
+      - POST each variant.
+      - "Compare the `strokes` and `touch_points` row counts before and after."
+      - Check the SQL log for statements issued for these requests.
+    expected:
+      - "Each variant returns 400 `VALIDATION_ERROR` with the listed `field`."
+      - "Row counts are unchanged, and no SQL is issued for any variant, because validation runs first."
+
+  - id: TC-API-04
+    title: GET /users/{id}/strokes returns a user's strokes and filters by use case
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.3", "2.4.4.2"]
+    dependency: TC-API-02.
+    input: "User 12 with 3 news, 2 image-comparison, and 1 swipe-game Phase 2 strokes, plus 2 legacy rows. User 13 with 5 strokes."
+    steps:
+      - "GET with no parameters, then with `useCase=image-comparison`, `includeLegacy=true`, `includePoints=true`, and `useCase=chess`."
+      - "GET `/users/999/strokes`."
+    expected:
+      - "No parameters: 6 strokes, all user 12's, oldest first, with no points field."
+      - "`image-comparison`: exactly 2 strokes. `includeLegacy`: 8 strokes; legacy rows have `isLegacy` true and 19 null features."
+      - "`includePoints`: every stroke carries its points in `seq` order."
+      - "`chess`: 400 naming `useCase`. User 999: 404."
+
+  - id: TC-API-05
+    title: GET /users/{id}/count counts only Phase 2 strokes and returns the threshold
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.4", "4.4.3", "10.3"]
+    dependency: TC-API-02.
+    input: "User 12 with 47 Phase 2 strokes and 30 legacy rows; user 77 registered with no strokes; user 999 absent."
+    steps:
+      - GET the count for 12, 77, and 999.
+    expected:
+      - "12 returns `userId` 12, `count` 47, and `required` 50. Legacy rows are not counted (SDD 11.2)."
+      - "77 returns `count` 0. 999 returns 404."
+
+  - id: TC-API-06
+    title: PUT /strokes/{id} replaces a stroke's features and points
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.5", "5.4.4"]
+    dependency: TC-API-02.
+    input: "Stroke S from TC-API-02 with recomputed features (`startX` + 1) and 5 points; absent stroke 987654321; a legacy stroke; S with a different `clientStrokeId`."
+    steps:
+      - PUT each request.
+      - Read back stroke S with its points.
+    expected:
+      - "S returns 200. Its features are updated and its points replaced (5 rows) in one transaction."
+      - "The absent stroke returns 404. The legacy stroke returns 409 `CONFLICT` (decision D4). The mismatched `clientStrokeId` returns 400 naming `clientStrokeId`."
+
+  - id: TC-API-07
+    title: POST /authenticate returns only a match decision and enforces enrollment
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.6", "6.4.2.2", "3.4.5", "10.2"]
+    dependency: "TC-ML-04 (a current model trained on F3)."
+    input: "A held-out stroke of user 3, claimed as 3 and as 4; user 40 (40 strokes); user 999; F2 features without `phoneOrientation`."
+    steps:
+      - Send each claim.
+      - "Count `auth_events` rows before and after."
+    expected:
+      - "The genuine claim returns 200 with `match` true and `modelVersion`. The body has exactly these two keys, so the predicted user is never revealed."
+      - "The same stroke claimed as 4 returns 200 with `match` false."
+      - "User 40 returns 400 `NOT_ENROLLED`. User 999 returns 404. The missing feature returns 400 naming `features.phoneOrientation`."
+      - "Each 200 response adds one `auth_events` row."
+
+  - id: TC-API-08
+    title: POST /model/retrain is guarded and returns the training summary
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["6.4.1.7"]
+    dependency: TC-ML-01.
+    input: "F3 loaded; `ADMIN_TOKEN` set in the service's environment."
+    steps:
+      - POST with no token, then with a wrong token.
+      - POST with the right token.
+      - POST again while the first retrain is still running.
+    expected:
+      - "No token or a wrong token returns 401 `UNAUTHORIZED`, and no training runs (decision D10)."
+      - "The right token returns 200 with a `TrainingSummary` (status, `versionId`, metrics, `excludedUsers`)."
+      - "The concurrent call returns 409 `RETRAIN_IN_PROGRESS`."
+
+  - id: TC-API-09
+    title: Injection attempts fail closed, and SQL is always parameterized
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2 + E5
+    status: Planned
+    requirements: ["6.4.3", "9.3.3", "6.4.2"]
+    dependency: TC-API-01.
+    input: "F7, sent as path IDs, as a feature value, as `useCase`, and as `userId`."
+    steps:
+      - Send each string to the matching endpoint.
+      - Compare the row counts of every table before and after.
+      - "Scan the repository module for SQL built with f-strings, `%`, `.format`, or `+`."
+    expected:
+      - "Every request returns 400, or 404 where the string makes the route not match."
+      - No table changes.
+      - "The scan finds only bound-parameter statements."
+
+  - id: TC-API-10
+    title: The implemented API matches the published contract
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Partially implemented
+    requirements: ["6.4.4", "9.7.1"]
+    dependency: TC-API-01 to TC-API-09.
+    input: "`api/openapi.yaml` and the running Flask app."
+    steps:
+      - "Validate the spec as OpenAPI 3.1 (already in `tests/test_contract.py`)."
+      - Compare Flask's URL map with the spec's paths and methods.
+      - Validate every response produced by TC-API-01 to TC-API-09 against the spec's response schemas.
+    expected:
+      - The spec is valid, and the service and spec have the same routes.
+      - Every response matches its schema.
+      - "The contract was merged (PR #2) before any client code depended on it."
+
+  # ---------------------------------------------------------------- §7 Machine learning
+  - id: TC-ML-01
+    title: The trainer uses only complete Phase 2 rows from eligible users, and reports exclusions
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.1", "7.4.2", "7.4.3", "7.4.3.1", "5.4.6.2", "10.6"]
+    dependency: "TC-DB-01, TC-DB-06."
+    input: "F3: users 1–10 with 60 strokes each, user 40 with 40, user 41 with legacy rows only, and user 42 with 50 legacy rows and 55 Phase 2 strokes."
+    steps:
+      - "Run the trainer from the CLI."
+      - Inspect the training summary and the training matrix.
+    expected:
+      - "`userCount` is 11 (users 1–10 and 42) and `sampleCount` is 655 (600 + 55)."
+      - "`excludedUsers` contains user 40 (`too_few_strokes`, 40) and user 41 (`legacy_only`, 0)."
+      - "`excludedRows.legacy` is 100, and no legacy row appears in the training matrix."
+      - "The trainer opens no Firebase connection and imports no `firebase_admin`."
+
+  - id: TC-ML-02
+    title: Evaluation is reproducible, and FAR and FRR are computed as specified
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.4", "7.4.5", "7.4.5.1"]
+    dependency: TC-ML-01.
+    input: "(a) F3 trained twice with seed 42. (b) A hand-built test set: U = 3 users, N = 10 test strokes, E = 2 misclassified."
+    steps:
+      - "(a) Train twice and compare the split and the metrics."
+      - "(b) Score the hand-built set."
+    expected:
+      - "(a) The splits are identical (same stroke IDs) and so are the metrics. `testSampleCount` is 20% of the samples, stratified by user."
+      - "(b) Accuracy 0.8, FRR = E/N = 0.2, and FAR = E/(N(U−1)) = 0.1."
+      - The model is multi-class, and its classes are the eligible user IDs.
+
+  - id: TC-ML-03
+    title: Phase 2 is reported against the Phase 1 baseline, and broken down by use case
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.5.2", "7.4.5.3", "2.4.4.2", "9.8.1"]
+    dependency: TC-ML-02.
+    input: "F3, whose strokes span all three use cases."
+    steps:
+      - Retrain.
+      - "Read the `TrainingSummary` and the new `model_versions` row."
+    expected:
+      - "Both `phase2` and `baseline` metrics are present, computed on the same `testSampleCount` strokes."
+      - "The baseline is KNN with k = 3, unscaled, on exactly the 11 Phase 1 features (decision D8)."
+      - "`byUseCase` lists news, image-comparison, and swipe-game, and their `testSamples` sum to `testSampleCount`."
+
+  - id: TC-ML-04
+    title: Each model version is saved and recorded, and a restart reloads it without training
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.4", "7.4.7", "5.4.2.4"]
+    dependency: TC-ML-03.
+    input: "F3, with `model_versions` empty."
+    steps:
+      - Retrain.
+      - Stop and start the service.
+      - "GET `/health`, then authenticate once."
+    expected:
+      - "One `model_versions` row exists with its metrics, algorithm, seed 42, and `model_path`, and the model file exists."
+      - "The row is `current` only if it beat the baseline; otherwise it is `candidate` and the previous current version stays live (SDD 11.2)."
+      - "After the restart, `/health` reports the same `modelVersion` and no row is added. The startup log shows a load, not a fit, and at most one row is current."
+
+  - id: TC-ML-05
+    title: Authentication uses the in-memory model without retraining
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.6"]
+    dependency: TC-ML-04.
+    input: "The current model from TC-ML-04, and 200 authenticate calls for enrolled users."
+    steps:
+      - Send the 200 calls with a spy on the trainer's fit function.
+      - "Count the `model_versions` rows."
+    expected:
+      - "The fit function is called 0 times, and the `model_versions` row count is unchanged."
+      - "Every response carries the same `modelVersion`."
+
+  - id: TC-ML-06
+    title: A newly enrolled user triggers exactly one retrain, and an unenrolled one gets 400
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["7.4.6.1", "7.4.6.2", "10.3"]
+    dependency: TC-ML-04.
+    input: "A current model without user 13. User 13 then gets 50 strokes. User 14 is registered with 49. Five concurrent first calls are made for user 13."
+    steps:
+      - Send the five concurrent authenticate calls for user 13, then one more.
+      - Send one authenticate call for user 14.
+      - "Count `model_versions` rows after each step."
+    expected:
+      - "The concurrent calls cause exactly one refit, which adds one promoted row. All five return 200 with the new `modelVersion`."
+      - The later call for user 13 does not refit.
+      - "User 14 gets at most one refit attempt, then 400 `NOT_ENROLLED`. No match is invented and there is no refit loop."
+
+  - id: TC-ML-07
+    title: With fewer than two enrolled users no model is served
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2 + E1
+    status: Planned
+    requirements: ["7.4.6.2", "8.4.2.2"]
+    dependency: TC-ML-01.
+    input: "A database whose only enrolled user is 12, with 60 strokes."
+    steps:
+      - "Call `/authenticate/12`."
+      - Run a retrain.
+      - Feed the authenticate response into the app's session controller.
+    expected:
+      - "`/authenticate/12` returns 503 `MODEL_UNAVAILABLE` (decision D2), and the retrain summary has status `not_trained`."
+      - "The app shows Verification needs a second enrolled user and adds nothing to the authentication window."
+
+  - id: TC-ML-08
+    title: Accuracy is evaluated on real strokes from the evaluation phone
+    priority: P1
+    level: Evaluation
+    method: Manual
+    environment: E4
+    status: Planned
+    requirements: ["7.4.5", "7.4.5.1", "7.4.5.2", "7.4.5.3", "9.8.1"]
+    dependency: "TC-ML-03, and data collection (F6) complete."
+    input: "F6, the recorded evaluation sessions."
+    steps:
+      - "Confirm every stroke's `deviceModel` is the evaluation phone, and exclude emulator strokes (decision D6)."
+      - Run the trainer with seed 42.
+      - "Export the report with pseudonymized users (TC-NF-05)."
+    expected:
+      - "The report table gives accuracy, FAR, and FRR for Phase 2 and the baseline side by side, plus per-use-case accuracy, with sample counts."
+      - Excluded users are listed with their reasons.
+      - "Every number can be reproduced from the stored `model_versions` row."
+
+  # ---------------------------------------------------------------- §8 Continuous authentication
+  - id: TC-CA-01
+    title: The sliding window locks at K of the last N mismatches, and only then
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["8.4.2", "8.4.2.1", "8.4.3", "8.4.3.4"]
+    dependency: None.
+    input: "`AuthWindow` with N = 8 and K = 5. Result sequences (M = match, X = mismatch): (a) MMMMMMMM; (b) XXMMMMMM; (c) MMMXXXXX; (d) XMXMXMXMX; (e) XXXXMMMMMXXXXX."
+    steps:
+      - Feed each sequence one result at a time.
+      - Record the window contents and the lock state after every result.
+    expected:
+      - "(a) and (b) stay open; (b) has only 2 mismatches."
+      - "(c) locks on the 8th result, the 5th X."
+      - "(d) stays open, and the window holds only the last 8 results (4 X)."
+      - "(e) locks first on result 14: at result 10 the window holds only 3 X, because the early X results have left it. A cumulative counter would lock at result 10."
+      - "The lock signal fires exactly once per lock."
+
+  - id: TC-CA-02
+    title: Results are ordered by sequence number, and stale or failed results never count
+    priority: P1
+    level: Unit
+    method: Automated
+    environment: E1
+    status: Planned
+    requirements: ["8.4.2", "8.4.2.2", "8.4.3"]
+    dependency: TC-CA-01.
+    input: "(a) Results for sequences 5, 3, 4 arriving in that order. (b) A result tagged with the previous session epoch, arriving after re-login. (c) 5 network failures and 2 HTTP 503s, then 4 mismatches."
+    steps:
+      - Deliver each input to the session controller.
+      - Inspect the window and the upload queue.
+    expected:
+      - "(a) The window is ordered 3, 4, 5."
+      - "(b) The stale result is ignored."
+      - "(c) The failures and 503s add nothing. The window holds only the 4 mismatches and stays open, and the failed strokes remain in the upload queue."
+
+  - id: TC-CA-03
+    title: K and N can change without retraining
+    priority: P2
+    level: Integration
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["8.4.4"]
+    dependency: TC-CA-05.
+    input: "Debug-screen values K = 3, N = 5. User 13 in verification. Current model version v."
+    steps:
+      - Set (3, 5) on the debug screen.
+      - An impostor swipes until the session locks.
+      - "Check `model_versions`, then restore (5, 8)."
+    expected:
+      - The session locks on the 3rd mismatch within 5 results.
+      - "`model_versions` is unchanged (still v)."
+      - Restoring (5, 8) needs no restart.
+
+  - id: TC-CA-04
+    title: Every verification stroke is authenticated in the background, in every use case
+    priority: P1
+    level: Integration
+    method: Automated
+    environment: E3
+    status: Planned
+    requirements: ["8.4.1", "8.4.1.1", "8.4.1.2", "9.5.2", "10.5"]
+    dependency: TC-SC-03.
+    input: "User 13 in verification. `MockWebServer` delays every `/authenticate` response by 2 s."
+    steps:
+      - In each use case, make 3 swipes in quick succession.
+      - Record the request log and the UI.
+    expected:
+      - "9 `/authenticate` requests arrive, one per swipe, to the same endpoint as ordinary verification. No use case has a setting to skip them."
+      - No spinner or blocking dialog appears, and the next swipe is captured immediately.
+      - The counters update about 2 s later, as the responses arrive.
+
+  - id: TC-CA-05
+    title: An impostor is locked out, sees a clear lock screen, and only re-login continues
+    priority: P1
+    level: System
+    method: Manual
+    environment: E4
+    status: Planned
+    requirements: ["8.4.3", "8.4.3.1", "8.4.3.2", "8.4.3.3", "8.4.6.1"]
+    dependency: "TC-CA-01, TC-CA-04."
+    input: "User 13, enrolled and in verification. A second person who is not user 13."
+    steps:
+      - User 13 makes 8 genuine swipes.
+      - Hand the phone to the second person, who swipes until the session locks (at most 20 swipes).
+      - Try Back, Recents, and swiping on the lock screen.
+      - Log in again as 13.
+    expected:
+      - "The session locks when 5 of the last 8 results are mismatches. The use case closes and capture stops, so no further strokes are uploaded."
+      - "The lock screen says the swipes did not match and that re-login is required, and it looks different from error and network messages."
+      - Back and Recents do not return to the use case.
+      - "After re-login the mode is Verification, the window is empty, the counters are reset, and the stored count is unchanged."
+
+  - id: TC-CA-06
+    title: The lock policy is evaluated by replaying recorded sessions
+    priority: P1
+    level: Evaluation
+    method: Automated
+    environment: E4
+    status: Planned
+    requirements: ["8.4.5", "8.4.5.1", "8.4.5.2", "8.4.5.3", "9.8.2", "10.5"]
+    dependency: "TC-CA-01, TC-ML-08."
+    input: "(a) Synthetic `auth_events` with known answers: 8 genuine matches, then a handoff at sequence 9 to an impostor who always mismatches. (b) F6 sessions with swiper labels."
+    steps:
+      - Run the replay script on (a).
+      - Run it on (b) for (K, N) = (5, 8), (3, 5), and (7, 10).
+    expected:
+      - "(a) Detection times are 5 swipes at (5, 8), 3 at (3, 5), and 7 at (7, 10), matching the hand computation."
+      - "(b) For each setting the report gives impostor detection time (median, maximum, and handoffs never locked) and the false-lock rate (genuine sessions locked ÷ genuine sessions). These appear next to the Section 7 metrics."
+
+  # ---------------------------------------------------------------- §9 Non-functional
+  - id: TC-NF-01
+    title: The verification round trip stays within 500 ms
+    priority: P1
+    level: Performance
+    method: Automated
+    environment: E4
+    status: Planned
+    requirements: ["9.1.1"]
+    dependency: TC-ML-05.
+    input: "The E4 setup with a current model, and 200 authenticate calls from the app, each timed in the app from request to response. Repeat over campus Wi-Fi if the laptop is reachable."
+    steps:
+      - Make 200 verification swipes.
+      - Collect the timings from the app log.
+    expected:
+      - "Every call takes at most 500 ms. Report p50, p95, and the maximum."
+      - "The first call after a user reaches 50 is a documented exception, because it includes one refit (SDD 11.3). It is measured and reported separately."
+
+  - id: TC-NF-02
+    title: The data endpoints meet 200 ms at the 95th percentile at full capacity
+    priority: P2
+    level: Performance
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["9.1.2", "9.2.1"]
+    dependency: TC-DB-05.
+    input: "F5 (50 users, 100,000 strokes, 3,000,000 points), loaded with `db/schema.sql` unchanged."
+    steps:
+      - "Send 500 requests to each of: POST stroke (F2 shape), GET count, and GET strokes (one user, no points)."
+      - Record the latencies.
+    expected:
+      - The 95th percentile is at most 200 ms for each endpoint.
+      - "Loading F5 needed no schema change: `schema.sql` is identical before and after."
+
+  - id: TC-NF-03
+    title: A deployed service accepts HTTPS only
+    priority: P2
+    level: System
+    method: Manual
+    environment: E6
+    status: Planned
+    requirements: ["9.3.1"]
+    dependency: "The service is deployed beyond localhost."
+    input: "The deployed service behind a TLS reverse proxy, and a release build of the app."
+    steps:
+      - "Request `http://<host>/health`, then `https://<host>/health`."
+      - Inspect the release build's network security configuration.
+    expected:
+      - "Plain HTTP is refused or redirected without serving data, and HTTPS succeeds."
+      - "The release build forbids cleartext traffic; debug builds allow it only for localhost and 10.0.2.2."
+      - "While the service runs only on localhost over `adb reverse`, record this case as not applicable and give the reason."
+
+  - id: TC-NF-04
+    title: No secrets exist in the repository or its history
+    priority: P1
+    level: Inspection
+    method: Automated
+    environment: E5
+    status: Planned
+    requirements: ["9.3.4", "9.3.2"]
+    dependency: None.
+    input: "The full git history of the team repository."
+    steps:
+      - "Match `git ls-files` against `google-services.json`, `*service_key*`, `.env`, `*.pem`, and `*.jks`."
+      - "Run a secret scanner (e.g. `gitleaks detect`) over every commit."
+      - Search for the admin token value and the database passwords.
+    expected:
+      - "There are no matches and the scanner finds no keys. `.gitignore` covers every pattern."
+      - "Already true today: the real Firebase files exist locally but are ignored."
+
+  - id: TC-NF-05
+    title: Exports are pseudonymized, and raw data is access-limited
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2
+    status: Planned
+    requirements: ["9.4.1", "9.4.2"]
+    dependency: TC-DB-08.
+    input: "F3, the export script with its key in `.env`, and the team reader account."
+    steps:
+      - Export strokes and authentication events to CSV, twice with the same key and once with a different key.
+      - Inspect the columns and pseudonyms.
+      - "As the team reader, `SELECT` from the raw tables."
+    expected:
+      - "No `user_id` column appears in any export."
+      - "Pseudonyms are the same across exports with the same key and different with a different key. They are keyed hashes that cannot be reversed without the key."
+      - The team reader is denied on the raw tables.
+
+  - id: TC-NF-06
+    title: First-time users start without a manual and enroll within about 10 minutes
+    priority: P3
+    level: System
+    method: Manual
+    environment: E4
+    status: Planned
+    requirements: ["9.5.1", "9.5.3"]
+    dependency: TC-SC-03.
+    input: "3 participants who have not seen the app, and a task card: Log in with the ID you were given, then play."
+    steps:
+      - Observe each participant without helping.
+      - Time each one from login to 50/50.
+    expected:
+      - All three start a use case and swipe without asking for help.
+      - "Each reaches 50 strokes in about 10 minutes or less. Report the times and any points of confusion."
+
+  - id: TC-NF-07
+    title: Capture adds no visible delay
+    priority: P2
+    level: Performance
+    method: Automated
+    environment: E4
+    status: Planned
+    requirements: ["9.5.2"]
+    dependency: TC-UC-05.
+    input: "60 s of continuous swiping in each use case, with capture on and then with capture disabled."
+    steps:
+      - "Run `adb shell dumpsys gfxinfo com.project.touchalytics reset`, swipe for 60 s, and collect the statistics."
+      - Repeat with StrictMode enabled in a debug build.
+    expected:
+      - Janky frames are at most 5% in every use case, and no worse than the same screen with capture disabled.
+      - StrictMode reports no disk or network access on the main thread.
+
+  - id: TC-NF-08
+    title: Accepted strokes survive network loss, app restart, and service restart
+    priority: P1
+    level: System
+    method: Manual
+    environment: E3
+    status: Planned
+    requirements: ["9.6.1", "4.4.4", "10.4"]
+    dependency: "TC-SC-05, TC-SC-06."
+    input: "User 12 in enrollment with 20 stored strokes."
+    steps:
+      - Make 4 swipes, cutting the network during the upload of the 4th.
+      - Make 4 more swipes offline.
+      - Force-stop the app, restart the service, restore the network, and reopen the app.
+    expected:
+      - "The stored count is exactly 28, with nothing lost and nothing duplicated."
+      - The strokes are stored in capture order.
+
+  - id: TC-NF-09
+    title: The components are separate, and the app builds for the supported API range
+    priority: P3
+    level: Inspection
+    method: Manual
+    environment: E5 + E3
+    status: Planned
+    requirements: ["9.7.1", "9.7.2"]
+    dependency: None.
+    input: "The repository layout, `android/app/build.gradle.kts`, and an API 24 emulator image."
+    steps:
+      - Check that the app and server share no code and talk only through REST, with no cross imports and no database access from the app.
+      - "Read `minSdk` and `compileSdk`."
+      - Install the app and log in on an API 24 emulator.
+    expected:
+      - "There are four components (the app, the service, the trainer module, and MySQL), split at `api/openapi.yaml`."
+      - "`minSdk` is 24, and the app runs on API 24."
+      - "Known deviation: `compileSdk` is 36 in the updated Phase 1 baseline, while 9.7.2 says 34. The requirement needs amending (Section 6)."
+
+  # ---------------------------------------------------------------- §10 Interactions
+  - id: TC-INT-01
+    title: The end-to-end critical path works with two people on the evaluation phone
+    priority: P1
+    level: System
+    method: Manual
+    environment: E4
+    status: Planned
+    requirements: ["10.1", "10.2", "10.3", "10.4", "10.5", "6.4.1"]
+    dependency: "All other P1 cases (Section 4) pass."
+    input: "New users 21 and 22, the service and MySQL on the evaluation laptop, and no trained model yet."
+    steps:
+      - User 21 logs in and enrolls 50 strokes across all three use cases.
+      - User 22 does the same.
+      - User 21 logs in again and makes 10 verification swipes.
+      - User 22 takes the phone during user 21's session and swipes until the session locks.
+      - "Query `strokes`, `auth_events`, and `model_versions`."
+    expected:
+      - "Users 21 and 22 each have exactly 50 enrollment strokes plus their verification strokes. Every row has a use case and 30 features, and none is lost or partial."
+      - The first verification call trains a model once, since two users are now enrolled. Later calls do not retrain.
+      - Most of user 21's results are matches, and user 22 is locked out within the configured K of N.
+      - "`auth_events` holds one row, with a session tag, for every authenticate call."
+
+  - id: TC-INT-02
+    title: The enrollment threshold is a single shared value
+    priority: P2
+    level: Integration
+    method: Automated
+    environment: E2 + E3
+    status: Planned
+    requirements: ["10.3", "4.4.3.1", "6.4.2.2", "7.4.3"]
+    dependency: "TC-API-05, TC-ML-01."
+    input: "The service configured with `ENROLL_MIN` = 20 (test configuration only). Users with 25 and with 19 strokes."
+    steps:
+      - "GET the count for the user with 25 strokes, and log in as that user in the app."
+      - Authenticate the user with 19 strokes.
+      - Retrain.
+      - Restore `ENROLL_MIN` = 50 and repeat the steps.
+    expected:
+      - "The count response has `required` 20. The app shows /20 and enters verification at 20, with no change to the app."
+      - "Authenticating the user with 19 strokes returns 400 `NOT_ENROLLED`, and the trainer excludes users under 20."
+      - Restoring 50 restores all three behaviors together.

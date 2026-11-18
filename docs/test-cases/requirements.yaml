@@ -1,0 +1,216 @@
+# Every requirement in the Software Requirements Book, Rev 2 (docs/requirements-book-rev2-marked.pdf).
+# Used to build the traceability matrix. tests/test_test_cases.py fails if any requirement here
+# has no test case, or if a test case cites a requirement that is not listed here.
+#
+# Excluded: 3.4.3, 9.1.3, 9.2.2, 9.6.2 and 9.7.3, and the "Verification:" sentences of Section 9, were struck
+# in Rev 2 (checked against the marked PDF). They are listed under `removed` so that a test case cannot cite them by
+# mistake.
+
+removed:
+  - id: "3.4.3"
+    text: Feature extraction covered by unit tests against a hand-computed stroke (struck in Rev 2)
+  - id: "9.1.3"
+    text: Performance verification procedure (struck in Rev 2)
+  - id: "9.2.2"
+    text: Capacity verification procedure (struck in Rev 2)
+  - id: "9.6.2"
+    text: Reliability verification procedure (struck in Rev 2)
+  - id: "9.7.3"
+    text: One-command test run from a clean checkout (struck in Rev 2)
+
+sections:
+  - id: "2"
+    title: Flexible Swipe Use Cases
+    kind: Functional
+    requirements:
+      - {id: "2.4.1",   text: "At least two swipe use cases that are not the Phase 1 news page"}
+      - {id: "2.4.1.1", text: "Image-comparison use case: swipe to move between images"}
+      - {id: "2.4.1.2", text: "Fruit Ninja-style use case: swipe across moving targets"}
+      - {id: "2.4.1.3", text: "Reading/browsing use case retained for Phase 1-comparable strokes"}
+      - {id: "2.4.2",   text: "Every use case records strokes only through SwipeCapture"}
+      - {id: "2.4.2.1", text: "SwipeCapture is the only code that reads MotionEvent data"}
+      - {id: "2.4.2.2", text: "A new use case needs no change to extraction, queue, REST client or classifier"}
+      - {id: "2.4.3",   text: "User selects the use case before collection and may change it during a session"}
+      - {id: "2.4.3.1", text: "Changing use case does not reset stroke count or authentication state"}
+      - {id: "2.4.4",   text: "Every stored stroke records the use case that produced it"}
+      - {id: "2.4.4.1", text: "Use-case name is news, image-comparison, swipe-game, or a later registered name"}
+      - {id: "2.4.4.2", text: "Classifier evaluation can group strokes by use case"}
+      - {id: "2.4.5.1", text: "Active use case name visible while swiping"}
+      - {id: "2.4.5.2", text: "Game does not drop touch events; every ACTION_MOVE is recorded"}
+
+  - id: "3"
+    title: Expanded Feature Extraction
+    kind: Functional
+    requirements:
+      - {id: "3.4.1",      text: "Compute the 30 Frank et al. features for every accepted stroke"}
+      - {id: "3.4.1.1",    text: "The paper's feature table governs names and formulas"}
+      - {id: "3.4.1.2",    text: "The 11 Phase 1 features are retained as a subset"}
+      - {id: "3.4.1.3.1",  text: "Start x"}
+      - {id: "3.4.1.3.2",  text: "Start y"}
+      - {id: "3.4.1.3.3",  text: "Stop x"}
+      - {id: "3.4.1.3.4",  text: "Stop y"}
+      - {id: "3.4.1.3.5",  text: "Mid-stroke pressure"}
+      - {id: "3.4.1.3.6",  text: "Mid-stroke area covered"}
+      - {id: "3.4.1.3.7",  text: "Mid-stroke finger orientation"}
+      - {id: "3.4.1.3.8",  text: "Direction of the end-to-end line"}
+      - {id: "3.4.1.3.9",  text: "Average direction"}
+      - {id: "3.4.1.3.10", text: "Average velocity"}
+      - {id: "3.4.1.3.11", text: "Stroke duration"}
+      - {id: "3.4.1.3.12", text: "Direct end-to-end distance"}
+      - {id: "3.4.1.3.13", text: "Length of trajectory"}
+      - {id: "3.4.1.3.14", text: "Ratio of end-to-end distance to trajectory length"}
+      - {id: "3.4.1.3.15", text: "20th-percentile pairwise velocity"}
+      - {id: "3.4.1.3.16", text: "50th-percentile pairwise velocity"}
+      - {id: "3.4.1.3.17", text: "80th-percentile pairwise velocity"}
+      - {id: "3.4.1.3.18", text: "20th-percentile pairwise acceleration"}
+      - {id: "3.4.1.3.19", text: "50th-percentile pairwise acceleration"}
+      - {id: "3.4.1.3.20", text: "80th-percentile pairwise acceleration"}
+      - {id: "3.4.1.3.21", text: "Median velocity of the last 3 points"}
+      - {id: "3.4.1.3.22", text: "Median acceleration of the first 5 points"}
+      - {id: "3.4.1.3.23", text: "Largest deviation from the end-to-end line"}
+      - {id: "3.4.1.3.24", text: "20th-percentile deviation from the end-to-end line"}
+      - {id: "3.4.1.3.25", text: "50th-percentile deviation from the end-to-end line"}
+      - {id: "3.4.1.3.26", text: "80th-percentile deviation from the end-to-end line"}
+      - {id: "3.4.1.3.27", text: "Mean resultant length"}
+      - {id: "3.4.1.3.28", text: "Inter-stroke time"}
+      - {id: "3.4.1.3.29", text: "Change of finger orientation"}
+      - {id: "3.4.1.3.30", text: "Phone orientation"}
+      - {id: "3.4.2",      text: "Every feature is finite; otherwise the stroke is rejected and not uploaded"}
+      - {id: "3.4.4",      text: "The same extractor runs for every use case"}
+      - {id: "3.4.5",      text: "The 30-element vector in documented order is the only payload for authenticate and trainer"}
+
+  - id: "4"
+    title: Data Logging and Usability
+    kind: Functional
+    requirements:
+      - {id: "4.4.1",   text: "Valid user ID required before any stroke is captured"}
+      - {id: "4.4.1.1", text: "Unknown ID registered through the web service before the first upload"}
+      - {id: "4.4.1.2", text: "Returning ID resumes the server's stored count, not a device count"}
+      - {id: "4.4.2",   text: "Record every delivered touch point: x, y, time, pressure, size, orientation"}
+      - {id: "4.4.2.1", text: "Strokes with fewer than 4 points are discarded, not counted or uploaded"}
+      - {id: "4.4.2.2", text: "Phone orientation (display rotation) recorded for each stroke"}
+      - {id: "4.4.3",   text: "Stored count read from the service at login and after each successful upload"}
+      - {id: "4.4.3.1", text: "Below 50: enrollment - upload, no classifier call, show count against 50"}
+      - {id: "4.4.3.2", text: "At 50: switch to verification without restart"}
+      - {id: "4.4.4",   text: "Unreachable service: stroke appended to a local queue, never dropped"}
+      - {id: "4.4.4.1", text: "Queued strokes uploaded in capture order when the network returns"}
+      - {id: "4.4.4.2", text: "Stroke removed from the queue only after the service confirms storage"}
+      - {id: "4.4.5",   text: "Rotation/backgrounding keeps user ID, mode, counters and queue"}
+      - {id: "4.4.6.1", text: "Enrollment shows stroke count and required count (50)"}
+      - {id: "4.4.6.2", text: "Verification shows running matches and non-matches"}
+      - {id: "4.4.6.3", text: "Status display visible in every use case, not covering the swipe area"}
+      - {id: "4.4.6.4", text: "Failed upload visible as a pending count, not silent"}
+
+  - id: "5"
+    title: Relational Data Store (MySQL)
+    kind: Functional
+    requirements:
+      - {id: "5.4.1",   text: "Stroke data stored in MySQL, not Firebase"}
+      - {id: "5.4.1.1", text: "App does not include the Firebase Realtime Database client for strokes"}
+      - {id: "5.4.2",   text: "Schema includes users, strokes, touch points and model versions"}
+      - {id: "5.4.2.1", text: "users: user ID and first-registration time"}
+      - {id: "5.4.2.2", text: "strokes: user, use case, timestamps, legacy flag, one column per feature"}
+      - {id: "5.4.2.3", text: "touch points: raw points so features can be recomputed"}
+      - {id: "5.4.2.4", text: "model versions: training time, users, samples, accuracy, FAR, FRR"}
+      - {id: "5.4.3",   text: "Foreign keys prevent orphan strokes and touch points"}
+      - {id: "5.4.4",   text: "Stroke, points and features inserted in one transaction"}
+      - {id: "5.4.4.1", text: "A failed insert leaves nothing in the database"}
+      - {id: "5.4.5",   text: "Queries by user ID use an index; login count does not scan other users"}
+      - {id: "5.4.6",   text: "Phase 1 Firebase records are migratable into strokes"}
+      - {id: "5.4.6.1", text: "Migrated rows keep 11 values, new columns null, legacy flag set"}
+      - {id: "5.4.6.2", text: "Trainer does not treat a legacy row as a 30-feature sample"}
+      - {id: "5.4.7",   text: "Database reachable only by the service account; app has no DB password"}
+
+  - id: "6"
+    title: REST Web Service
+    kind: Functional
+    requirements:
+      - {id: "6.4.1",   text: "Service exposes the stroke operations; the phone never writes to a database"}
+      - {id: "6.4.1.1", text: "POST /users registers an ID and rejects non-positive IDs"}
+      - {id: "6.4.1.2", text: "POST /users/{id}/strokes inserts one stroke and returns its ID"}
+      - {id: "6.4.1.3", text: "GET /users/{id}/strokes returns strokes, optionally filtered by use case"}
+      - {id: "6.4.1.4", text: "GET /users/{id}/count returns the stored stroke count"}
+      - {id: "6.4.1.5", text: "PUT /strokes/{id} updates an existing stroke; 404 if missing"}
+      - {id: "6.4.1.6", text: "POST /authenticate/{userID} accepts 30 features, returns 200 with match"}
+      - {id: "6.4.1.7", text: "POST /model/retrain trains from MySQL and returns the training summary"}
+      - {id: "6.4.2",   text: "Every endpoint validates types and required fields before touching the DB"}
+      - {id: "6.4.2.1", text: "Missing/non-numeric feature or unknown use case: 400 naming the problem, no insert"}
+      - {id: "6.4.2.2", text: "Authenticate returns 400 if the user has fewer than 50 strokes"}
+      - {id: "6.4.2.3", text: "Unexpected failure: 500 and no partial stroke committed"}
+      - {id: "6.4.3",   text: "SQL is parameterized; IDs and values never concatenated into queries"}
+      - {id: "6.4.4",   text: "Endpoint contract written down (OpenAPI) before clients depend on it"}
+      - {id: "6.4.5",   text: "App surfaces 400 or network failure as pending/error, not success"}
+
+  - id: "7"
+    title: Machine Learning Authentication
+    kind: Functional
+    requirements:
+      - {id: "7.4.1",   text: "Trainer reads samples from MySQL, not Firebase"}
+      - {id: "7.4.2",   text: "Training sample is a 30-element vector; legacy/null rows excluded and counted"}
+      - {id: "7.4.3",   text: "Users with fewer than 50 non-legacy strokes excluded from training"}
+      - {id: "7.4.3.1", text: "Training summary names each excluded user and the reason"}
+      - {id: "7.4.4",   text: "Multi-class classifier fitted and saved with a version ID"}
+      - {id: "7.4.5",   text: "Evaluated on held-out real strokes with a fixed random seed before use"}
+      - {id: "7.4.5.1", text: "Evaluation reports accuracy, false-accept rate and false-reject rate"}
+      - {id: "7.4.5.2", text: "Same held-out strokes scored with the Phase 1 baseline, side by side"}
+      - {id: "7.4.5.3", text: "Phase 2 accuracy broken down by use case"}
+      - {id: "7.4.6",   text: "Service loads the saved model for authenticate; no retrain per request"}
+      - {id: "7.4.6.1", text: "Claimed user missing from the model: retrain once from MySQL, then classify"}
+      - {id: "7.4.6.2", text: "Still under 50 strokes after the retrain attempt: 400, no invented match"}
+      - {id: "7.4.7",   text: "Each version written to model versions; restart reloads without training"}
+
+  - id: "8"
+    title: Continuous Authentication (Self-Proposed Enhancement)
+    kind: Functional
+    requirements:
+      - {id: "8.4.1",   text: "Verification sends every accepted stroke to /authenticate without user action"}
+      - {id: "8.4.1.1", text: "Happens in every use case; a use case cannot turn it off"}
+      - {id: "8.4.1.2", text: "The swipe does not wait on a spinner; the result updates the window later"}
+      - {id: "8.4.2",   text: "App keeps the last N results (default 8) for the session"}
+      - {id: "8.4.2.1", text: "A new result enters the window; the oldest leaves"}
+      - {id: "8.4.2.2", text: "A network-failed result is not counted as a mismatch; stroke stays queued"}
+      - {id: "8.4.3",   text: "Session locks when K of the last N results are mismatches (default K = 5)"}
+      - {id: "8.4.3.1", text: "On lock, the use case stops and the user is told why"}
+      - {id: "8.4.3.2", text: "The user can continue only by logging in again"}
+      - {id: "8.4.3.3", text: "Re-login clears the window and returns to verification if count >= 50"}
+      - {id: "8.4.3.4", text: "Fewer than K mismatches in the window leaves the session open"}
+      - {id: "8.4.4",   text: "K and N configurable without retraining the classifier"}
+      - {id: "8.4.5",   text: "Lock policy evaluated on recorded sessions from more than one person"}
+      - {id: "8.4.5.1", text: "Report gives impostor detection time"}
+      - {id: "8.4.5.2", text: "Report gives false-lock rate"}
+      - {id: "8.4.5.3", text: "Both numbers for at least two (K, N) settings, including 5 of 8"}
+      - {id: "8.4.6.1", text: "Lock message states re-login is required; does not look like a crash"}
+      - {id: "8.4.6.2", text: "During matched use only the counters show; the window does not cover the swipe area"}
+
+  - id: "9"
+    title: Non-Functional Requirements
+    kind: Non-functional
+    requirements:
+      - {id: "9.1.1", text: "Verification round trip <= 500 ms on the campus network"}
+      - {id: "9.1.2", text: "Insert, count, retrieve <= 200 ms for 95% of requests at 9.2 volumes"}
+      - {id: "9.2.1", text: "Schema and indexes support 50 users and 100,000 strokes without change"}
+      - {id: "9.3.1", text: "A deployed service accepts connections only over HTTPS"}
+      - {id: "9.3.2", text: "App has no MySQL credential; DB access only inside the service"}
+      - {id: "9.3.3", text: "Queries are parameterized (Section 6.4.3)"}
+      - {id: "9.3.4", text: "Passwords and API keys are not committed to the repository"}
+      - {id: "9.4.1", text: "Swipe data treated as biometric; MySQL access limited to service and team"}
+      - {id: "9.4.2", text: "Exports for reports or notebooks replace user IDs with pseudonyms"}
+      - {id: "9.5.1", text: "A new user can start a use case and swipe without a manual"}
+      - {id: "9.5.2", text: "Recording a stroke adds no visible delay to the swipe"}
+      - {id: "9.5.3", text: "A user reaches 50 strokes within about 10 minutes"}
+      - {id: "9.6.1", text: "Accepted strokes survive network loss, app restart and service restart"}
+      - {id: "9.7.1", text: "App, service, database and trainer are separate components split at the REST contract"}
+      - {id: "9.7.2", text: "App builds for API 24 through the Phase 1 target (compileSdk 34)"}
+      - {id: "9.8.1", text: "Phase 2 accuracy reported against the Phase 1 baseline incl. FAR and FRR"}
+      - {id: "9.8.2", text: "Impostor detection time and false-lock rate at the default and one other window"}
+
+  - id: "10"
+    title: Requirement Interactions
+    kind: Interaction
+    requirements:
+      - {id: "10.1", text: "Use case -> SwipeCapture -> tagged stroke; no own features or upload"}
+      - {id: "10.2", text: "One extractor vector is what authenticate accepts and the trainer trains on"}
+      - {id: "10.3", text: "Enrollment threshold (50) is one shared value across app, service and trainer"}
+      - {id: "10.4", text: "Queue + transaction + 400-on-invalid give no lost and no partial strokes"}
+      - {id: "10.5", text: "Continuous auth uses the same endpoint and model; metrics reported with Section 7"}
+      - {id: "10.6", text: "Legacy rows visible to the baseline, invisible to Phase 2 training; never zero-filled"}
