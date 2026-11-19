@@ -53,6 +53,14 @@ MEETING_DATE = "11/19/2026"
 GUIDE_DATE = "11/18/2026"
 NAVY = RGBColor(0x1F, 0x4E, 0x79)
 BLANK = "________________"
+ROLES = {
+    "Christian Garrelts": "Moderator, Recorder, Inspector",
+    "Marqus McIntosh": "Author",
+    "Brendan Kelley": "Reader, Inspector",
+}
+AUTHOR, MODERATOR, RECORDER, READER = "Marqus McIntosh", "Christian Garrelts", "Christian Garrelts", "Brendan Kelley"
+CODE_REF = "main (merged in PR #5)"
+GUIDE_VERSION = "1.1"
 
 FILES = ["StrokePoint.java", "FeatureName.java", "FeatureVector.java", "ExtractionResult.java",
          "StrokeFeatureExtractor.java"]
@@ -355,13 +363,13 @@ def authors_guide(path: Path, toc_pages: dict[str, int] | None) -> list[tuple[st
     ext = source("StrokeFeatureExtractor.java")
     ms = {m["name"]: m for m in methods(ext)}
     commit = git("log", "-1", "--format=%h", "--", "android/app/src/main/java/com/project/touchalytics/features")
-    branch = "feat/stroke-feature-extractor"
     headings: list[tuple[str, str]] = []
 
     d = new_document(f"Touchalytics Phase 2   |   {FEATURE}: Author's Guide")
     title_page(d, FEATURE, "Feature Implementation for the Touchalytics Android App",
-               f"Prepared by: {BLANK} (Author)",
-               [["1.0", GUIDE_DATE, f"Initial draft for the {MEETING_DATE} code inspection (commit {commit})"]])
+               f"Prepared by: {AUTHOR} (Author)",
+               [["1.0", GUIDE_DATE, f"Initial draft for the {MEETING_DATE} code inspection (commit {commit})"],
+                [GUIDE_VERSION, MEETING_DATE, "Added inspection roles; code reference updated to main after merge"]])
 
     def h(num: str, text: str, level: int):
         headings.append((num, text))
@@ -416,7 +424,7 @@ def authors_guide(path: Path, toc_pages: dict[str, int] | None) -> list[tuple[st
 
     # ---------------------------------------------------------------- 2 Scope
     h("2.", "Scope", 1)
-    para(d, f"All code is on branch `{branch}` at commit `{commit}`. No existing file was changed, so the "
+    para(d, f"All code is on {CODE_REF} at commit `{commit}`. No existing file was changed, so the "
             "Phase 1 app builds and behaves exactly as before.")
     h("2.1.", "Files created: application code", 2)
     rows = []
@@ -657,8 +665,8 @@ def pre_inspection_log(path: Path, headings: list[tuple[str, str]]):
     ws["A1"] = f"{FEATURE} Pre-Inspection Log"
     ws["A1"].font = Font(name="Times New Roman", size=14, bold=True, color=navy)
     for r, (label, value) in enumerate([
-            ("Prepared by (Reader):", BLANK), ("Date:", ""),
-            ("Material:", f"Author's Guide v1.0 ({GUIDE_DATE}), branch feat/stroke-feature-extractor")], 2):
+            ("Prepared by (Reader):", READER), ("Date:", ""),
+            ("Material:", f"Author's Guide v{GUIDE_VERSION} ({MEETING_DATE}), code on {CODE_REF}")], 2):
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
         ws.cell(row=r, column=1, value=label).font = Font(name="Times New Roman", bold=True)
         ws.cell(row=r, column=3, value=value).font = Font(name="Times New Roman")
@@ -734,19 +742,19 @@ def pre_inspection_log(path: Path, headings: list[tuple[str, str]]):
 
 # ======================================================================= Meeting log
 def roles_table(d):
-    table(d, ["Name", "Role(s)"], [[n, ""] for n in TEAM], [3.0, 3.5])
+    table(d, ["Name", "Role(s)"], [[n, ROLES[n]] for n in TEAM], [3.0, 3.5])
 
 
 def meeting_log(path: Path):
     d = new_document(f"Touchalytics Phase 2   |   {FEATURE}: Meeting Log")
     d.add_heading(f"{FEATURE} Meeting Log", 1)
-    para(d, f"{BLANK} (Recorder)", bold_prefix="Prepared by: ")
+    para(d, f"{RECORDER} (Recorder)", bold_prefix="Prepared by: ")
     d.add_heading("General Notes", 2)
     table(d, ["Item", "Notes"], [
         ["Date/Time", f"{MEETING_DATE} (____ – ____)"],
         ["Location", ""],
         ["Attendees", ", ".join(TEAM)],
-        ["Material", f"Author's Guide v1.0 ({GUIDE_DATE}); Pre-Inspection Log; branch feat/stroke-feature-extractor"],
+        ["Material", f"Author's Guide v{GUIDE_VERSION} ({MEETING_DATE}); Pre-Inspection Log; code on {CODE_REF}"],
         ["Agenda", "Introduction (moderator); read the source code (reader); examine the material and the "
                    "pre-inspection log items (all inspectors); record defects (recorder); review defects (all); "
                    "defect disposition (all); final questions; read back this log"],
@@ -769,7 +777,7 @@ def post_inspection_changes(path: Path):
     d = new_document(f"Touchalytics Phase 2   |   {FEATURE}: Post Code Inspection Changes")
     d.add_heading("Fall 2026 EE418: Post Code Inspection Changes", 1)
     para(d, f"{FEATURE} (inspected {MEETING_DATE})", bold_prefix="Feature: ")
-    para(d, f"{BLANK} (Author)", bold_prefix="Prepared by: ")
+    para(d, f"{AUTHOR} (Author)", bold_prefix="Prepared by: ")
     d.add_heading("Changes", 2)
     para(d, "Commit: ", bold_prefix=None).add_run("<full commit hash of the rework>").italic = True
     para(d, "One bullet per recorded defect, in the order of the meeting log. Say what was changed, or why "
@@ -787,11 +795,11 @@ def defect_summary(path: Path):
     code = sum(loc(source(f)) for f in FILES)
     d = new_document(f"Touchalytics Phase 2   |   {FEATURE}: Inspection Summary")
     d.add_heading("Inspection Management and Defect Summary Report", 1)
-    para(d, f"{BLANK} (Moderator)", bold_prefix="Prepared by: ")
+    para(d, f"{MODERATOR} (Moderator)", bold_prefix="Prepared by: ")
     d.add_heading("1. Inspection Management", 2)
     table(d, ["Item", "Value"], [
         ["Feature inspected", f"{FEATURE} (Requirements §3.4)"],
-        ["Material", f"Author's Guide v1.0 ({GUIDE_DATE}), {len(FILES)} source files, {lines} lines "
+        ["Material", f"Author's Guide v{GUIDE_VERSION} ({MEETING_DATE}), {len(FILES)} source files, {lines} lines "
                      f"({code} code lines), plus tests"],
         ["Planning", "Nov. 17, 2026 (class)"],
         ["Author's Guide sent to moderator", ""],
@@ -802,7 +810,7 @@ def defect_summary(path: Path):
         ["Verification completed", ""],
     ], [2.4, 4.1])
     d.add_heading("2. Participants and Preparation", 2)
-    table(d, ["Name", "Role(s)", "Preparation time (h)", "Items logged"], [[n, "", "", ""] for n in TEAM],
+    table(d, ["Name", "Role(s)", "Preparation time (h)", "Items logged"], [[n, ROLES[n], "", ""] for n in TEAM],
           [2.0, 2.0, 1.4, 1.1])
     d.add_heading("3. Defect Summary", 2)
     table(d, ["Type", "Major", "Minor", "Total"], [[t, "", "", ""] for t in
