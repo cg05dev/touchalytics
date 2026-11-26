@@ -6,9 +6,12 @@ test_endpoints.py checks every response against the contract's schemas.
 """
 from __future__ import annotations
 
+import hmac
+
 from flask import Blueprint, current_app, jsonify, request
 
 from . import services
+from .errors import Unauthorized
 from .schemas import (
     STROKE_ID_MAX, USER_ID_MAX, AuthenticationRequest, StrokeInput, UserRegistration, parse_body,
     parse_bool, parse_positive_id, parse_use_case,
@@ -19,6 +22,10 @@ api = Blueprint("api", __name__)
 
 def _engine():
     return current_app.extensions["touchalytics.engine"]
+
+
+def _store():
+    return current_app.extensions["touchalytics.model_store"]
 
 
 def _user_id(raw: str) -> int:
@@ -72,5 +79,14 @@ def authenticate(user_id: str):
     uid = _user_id(user_id)
     body = parse_body(AuthenticationRequest, request.get_data())
     return jsonify(services.authenticate(_engine(), uid, body.model_dump(mode="json"),
-                                         current_app.config["ENROLL_MIN"],
-                                         current_app.extensions.get("touchalytics.model_store")))
+                                         current_app.config["ENROLL_MIN"], _store()))
+
+
+@api.post("/model/retrain")
+def retrain():
+    """D10: requires X-Admin-Token equal to ADMIN_TOKEN; with no token configured, always 401."""
+    expected = current_app.config.get("ADMIN_TOKEN") or ""
+    sent = request.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
+        raise Unauthorized("missing or wrong X-Admin-Token")
+    return jsonify(_store().retrain())

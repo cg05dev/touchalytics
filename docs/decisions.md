@@ -5,7 +5,8 @@ Design Document were silent or ambiguous. Each entry records the alternatives an
 rejected, so it can be folded into the next SDD revision. Change a decision by editing its entry in
 a PR, not by silently diverging in code.
 
-Status: **Proposed** entries are awaiting team review (PR #3).
+Status: **Proposed** entries are awaiting team review (PR #3). **Accepted** entries were decided
+by the team; **Superseded** entries are kept for the record and name their replacement.
 
 ---
 
@@ -18,7 +19,11 @@ Status: **Proposed** entries are awaiting team review (PR #3).
   how it relates to the new 20th and 80th. Fully new names would break the link to Phase 1 code and data.
 - **Consequence:** the Firebase migration maps `pairwiseVelocityPercentile` → `pairwise_velocity_50`.
 
-### D2. Fewer than two enrolled users: `/authenticate` returns 503 — Proposed
+### D2. Fewer than two enrolled users: `/authenticate` returns 503 — Superseded by D12
+
+> Superseded on 2026-11-26. Per-user models (D12) can serve a single enrolled user, so the
+> period this entry covered no longer exists. 503 remains only for "the one retrain did not
+> produce a model for this user". Kept for the record.
 
 - **Context:** a multi-class classifier cannot be trained on one class. The SDD does not cover the
   period when only one user has reached 50 strokes.
@@ -119,3 +124,57 @@ Status: **Proposed** entries are awaiting team review (PR #3).
     classifier learn the device instead of the person.
   - The impostor test (Req 8.2.4) hands one device between people anyway.
   - Emulator input is not a finger (D6).
+
+### D12. One Isolation Forest per user instead of a multi-class SVM — Accepted
+
+- **Decided:** 2026-11-26 by the team, adopting Brendan's per-user Isolation Forest
+  (`server/isolation.py`) in place of the SDD's multi-class RBF SVM (SDD 8.1 step 4).
+- **Context:** a multi-class classifier answers "which enrolled user is this most like?". An
+  impostor who never enrolled is always assigned to *some* enrolled user, and with the 3–5 users a
+  class study will have, that is the claimed user often enough to matter. It also cannot be
+  trained until two users are enrolled (D2). A per-user anomaly detector answers the question
+  authentication actually asks: "does this stroke look like user 12?"
+- **Decision:**
+  - **Model.** For each eligible user, a `StandardScaler` + `IsolationForest` (100 trees,
+    `contamination = 0.1`, seed 42) is fitted on that user's training strokes only, on all 30
+    features. One model version is one file holding every user's model.
+  - **Match rule** (replaces Req 6.3.2): the stroke matches when the claimed user's model scores it
+    as an inlier. The response is unchanged: `{match, modelVersion}`.
+  - **Evaluation** (replaces the SDD 8.1 formula): each held-out stroke is a genuine claim for its
+    own user and an impostor claim against every other user's model. FRR = rejected genuine claims
+    / N, FAR = accepted impostor claims / (N(U − 1)), accuracy = 1 − (FAR + FRR) / 2. The Phase 1
+    baseline (D8) is scored the same way, which reduces to the SDD's FRR = E/N and
+    FAR = E/(N(U − 1)), so the side-by-side comparison of Req 7.4.5.2 stays fair.
+  - **Promotion** (SDD 11.2): unchanged, a version becomes current only if it beats the baseline's
+    accuracy. Two additions: a version trained on one user is promoted, since there are no impostor
+    claims and nothing for the baseline to tell apart (its FAR, accuracy and baseline metrics are
+    stored as NULL); and the refit that adds a newly enrolled user is always promoted, as before.
+  - **Refit for a new user** (Req 7.4.6.1) is a full trainer run, so the stored metrics always
+    describe the served model. It takes about 1 s for 8 users of 50 strokes; scoring one stroke
+    takes about 4 ms, well inside Req 9.1.1's 500 ms.
+  - **Not enrolled:** a user under 50 strokes gets 400 `NOT_ENROLLED` without a retrain attempt,
+    since a retrain would exclude them anyway (7.4.6.2).
+- **Kept from `isolation.py`:** per-user scaling, `contamination = 0.1`, seed 42, the 50-stroke
+  minimum. **Changed:** reads MySQL, not Firebase (Req 7.4.1); all 30 features, not 9 (7.4.2);
+  held-out evaluation and versioning (7.4.5, 7.4.7); no debug server on `0.0.0.0`.
+- **Accepted costs:**
+  - `contamination = 0.1` places the boundary so that about 10% of a user's own training strokes
+    fall outside it, so FRR on held-out strokes is roughly 10% or more by construction. The K-of-N
+    lock (Section 8) tolerates isolated rejects; tune `--contamination` on real data if FRR is too
+    high. This is also why the promotion comparison can favour the baseline on easy data.
+  - Each user's model ignores other users' strokes, which a discriminative model could exploit.
+- **Rejected:** (a) the multi-class RBF SVM of SDD 8.1, for the closed-set problem above.
+  (b) Serving both, a classifier plus a one-class check: two models to evaluate and explain, and
+  Section 8 says the enhancement uses the one classifier Section 7 serves.
+- **Requirement and SDD changes (made):**
+  - Requirements Book **Rev 3** (`requirements-book-rev3-marked.pdf`), new text underlined in blue:
+    6.3.2 *Match*, the 6.5 example, 7.2.1, 7.3.2, 7.3.3, 7.4.4 and 7.4.6.1. Numbers unchanged.
+  - SDD **Revision 2**: 2.3 (the closed-set limitation becomes the fixed false-reject rate), 7.1,
+    the Section 8 intro, 8.1 steps 4 and 7 and the formula, the ModelStore paragraph, the 8.2
+    classifier and match-rule rows, 11.2 promotion, 11.4 (now the requirement changes as they
+    stand) and a new 11.5 revision history.
+  - The PDFs have no editable source, so `docs/spec-revisions/apply_d12.py` makes these edits in
+    place from the Rev 2 files in git history; re-run it rather than editing the PDFs by hand.
+  - Test case specification: TC-ML-02 (accuracy 0.85 in the hand-built example, one model per
+    user) and TC-ML-07 (a single enrolled user is served).
+

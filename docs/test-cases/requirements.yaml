@@ -1,4 +1,5 @@
-# Every requirement in the Software Requirements Book, Rev 2 (docs/requirements-book-rev2-marked.pdf).
+# Every requirement in the Software Requirements Book, Rev 3 (docs/requirements-book-rev3-marked.pdf).
+# Rev 3 reworded 6.3.2, 7.2.1, 7.3.2, 7.3.3, 7.4.4 and 7.4.6.1 (decision D12) and kept every number.
 # Used to build the traceability matrix. tests/test_test_cases.py fails if any requirement here
 # has no test case, or if a test case cites a requirement that is not listed here.
 #

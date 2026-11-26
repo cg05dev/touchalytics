@@ -51,6 +51,14 @@ class ModelUnavailable(ApiError):
     status, code = 503, "MODEL_UNAVAILABLE"
 
 
+class Unauthorized(ApiError):
+    status, code = 401, "UNAUTHORIZED"
+
+
+class RetrainInProgress(ApiError):
+    status, code = 409, "RETRAIN_IN_PROGRESS"
+
+
 def register_error_handlers(app: Flask) -> None:
     @app.errorhandler(ApiError)
     def _api_error(exc: ApiError):

@@ -67,6 +67,28 @@ LIST_POINTS = text(
     "ORDER BY p.stroke_id, p.seq"
 )
 CURRENT_MODEL_VERSION = text("SELECT version_id FROM model_versions WHERE status = 'current'")
+SELECT_CURRENT_MODEL = text(
+    "SELECT version_id, model_path FROM model_versions WHERE status = 'current'"
+)
+LIST_USER_IDS = text("SELECT user_id FROM users ORDER BY user_id")
+LOAD_TRAINING_ROWS = text(
+    f"SELECT stroke_id, user_id, use_case, is_legacy, {_COLS} FROM strokes ORDER BY stroke_id"
+)
+RETIRE_CURRENT_MODEL = text("UPDATE model_versions SET status = 'retired' WHERE status = 'current'")
+INSERT_MODEL_VERSION = text(
+    "INSERT INTO model_versions (trained_at, status, algorithm, hyperparameters, random_seed, "
+    "enroll_min, user_count, sample_count, test_sample_count, accuracy, false_accept_rate, "
+    "false_reject_rate, baseline_accuracy, baseline_false_accept_rate, baseline_false_reject_rate, "
+    "report, model_path) VALUES (:trained_at, :status, :algorithm, :hyperparameters, :random_seed, "
+    ":enroll_min, :user_count, :sample_count, :test_sample_count, :accuracy, :false_accept_rate, "
+    ":false_reject_rate, :baseline_accuracy, :baseline_false_accept_rate, "
+    ":baseline_false_reject_rate, :report, :model_path)"
+)
+INSERT_AUTH_EVENT = text(
+    "INSERT INTO auth_events (claimed_user_id, model_version_id, matched, client_stroke_id, "
+    "session_tag, client_sequence, swiper_label) VALUES (:claimed_user_id, :model_version_id, "
+    ":matched, :client_stroke_id, :session_tag, :client_sequence, :swiper_label)"
+)
 
 
 # ---------------------------------------------------------------- conversions
@@ -167,3 +189,32 @@ def list_strokes(conn: Connection, user_id: int, use_case: Optional[str], includ
 def list_points(conn: Connection, user_id: int, use_case: Optional[str], include_legacy: bool) -> list:
     return list(conn.execute(LIST_POINTS, {
         "user_id": user_id, "use_case": use_case, "include_legacy": include_legacy}))
+
+
+# ---------------------------------------------------------------- training and models
+
+def list_user_ids(conn: Connection) -> list[int]:
+    return [r.user_id for r in conn.execute(LIST_USER_IDS)]
+
+
+def load_training_rows(conn: Connection) -> list:
+    """Every stroke with its 30 feature columns (legacy rows have NULLs), oldest ID first."""
+    return list(conn.execute(LOAD_TRAINING_ROWS))
+
+
+def current_model(conn: Connection) -> Optional[dict]:
+    row = conn.execute(SELECT_CURRENT_MODEL).first()
+    return None if row is None else {"version_id": row.version_id, "model_path": row.model_path}
+
+
+def insert_model_version(conn: Connection, version: dict, make_current: bool) -> int:
+    """Insert a version row. When it becomes current, the old current row is retired first, in
+    the same transaction, so the one-current UNIQUE index never sees two."""
+    if make_current:
+        conn.execute(RETIRE_CURRENT_MODEL)
+    return int(conn.execute(INSERT_MODEL_VERSION,
+                            {**version, "status": "current" if make_current else "candidate"}).lastrowid)
+
+
+def insert_auth_event(conn: Connection, event: dict) -> None:
+    conn.execute(INSERT_AUTH_EVENT, event)

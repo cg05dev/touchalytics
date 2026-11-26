@@ -191,18 +191,26 @@ CREATE TABLE model_versions (
     user_count         INT UNSIGNED NOT NULL,
     sample_count       INT UNSIGNED NOT NULL,
     test_sample_count  INT UNSIGNED NOT NULL,
-    accuracy               DOUBLE NOT NULL,
-    false_accept_rate      DOUBLE NOT NULL,
+    -- accuracy, FAR and every baseline metric are NULL only when one user was trained: there are
+    -- no impostor claims and nothing for the baseline to tell apart (docs/decisions.md D12).
+    accuracy               DOUBLE NULL,
+    false_accept_rate      DOUBLE NULL,
     false_reject_rate      DOUBLE NOT NULL,
-    baseline_accuracy          DOUBLE NOT NULL COMMENT 'Phase 1 KNN k=3, 11 features, same split',
-    baseline_false_accept_rate DOUBLE NOT NULL,
-    baseline_false_reject_rate DOUBLE NOT NULL,
+    baseline_accuracy          DOUBLE NULL COMMENT 'Phase 1 KNN k=3, 11 features, same split',
+    baseline_false_accept_rate DOUBLE NULL,
+    baseline_false_reject_rate DOUBLE NULL,
     report             JSON         NOT NULL COMMENT 'Full TrainingSummary: exclusions, per-use-case accuracy',
     model_path         VARCHAR(255) NOT NULL,
     -- 1 for the current version, NULL otherwise. A UNIQUE index allows many NULLs but only one 1.
     current_marker     TINYINT GENERATED ALWAYS AS (IF(status = 'current', 1, NULL)) STORED,
     PRIMARY KEY (version_id),
     UNIQUE KEY uq_model_versions_one_current (current_marker),
+    CONSTRAINT chk_model_versions_metrics_present CHECK (
+        user_count < 2 OR (
+            accuracy IS NOT NULL AND false_accept_rate IS NOT NULL AND baseline_accuracy IS NOT NULL
+        AND baseline_false_accept_rate IS NOT NULL AND baseline_false_reject_rate IS NOT NULL
+        )
+    ),
     CONSTRAINT chk_model_versions_rates CHECK (
             accuracy BETWEEN 0 AND 1 AND false_accept_rate BETWEEN 0 AND 1
         AND false_reject_rate BETWEEN 0 AND 1

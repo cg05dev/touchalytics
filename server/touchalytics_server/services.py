@@ -170,15 +170,32 @@ def list_strokes(engine: Engine, user_id: int, use_case: Optional[str], include_
 
 # ---------------------------------------------------------------- authentication
 
-def authenticate(engine: Engine, user_id: int, request: dict, enroll_min: int, model_store) -> dict:
-    """Checks the claim can be served. Classification needs the trainer's ModelStore, which is
-    not built yet, so with no store this ends in 503 MODEL_UNAVAILABLE: the contract's answer
-    when no model can be served, which the app treats as "no result", not a mismatch."""
+def authenticate(engine: Engine, user_id: int, request: dict, enroll_min: int, store) -> dict:
+    """Does this stroke match the claimed user? (Req 7.4.6, D12)
+
+    The claimed user's model in the current version decides. A user with fewer than ENROLL_MIN
+    strokes gets 400 NOT_ENROLLED without a retrain, since a retrain would exclude them anyway
+    (7.4.6.2). An enrolled user missing from the model triggers one refit (7.4.6.1). Every result
+    is logged as an auth event for the lock-policy replay (SDD 9.1).
+    """
     with engine.connect() as conn:
         _require_user(conn, user_id)
         count = repo.count_phase2_strokes(conn, user_id)
+        current = repo.current_model(conn)
     if count < enroll_min:
         raise NotEnrolled(f"user {user_id} has {count} of the {enroll_min} strokes needed to verify")
-    if model_store is None:
-        raise ModelUnavailable("no trained model is available yet")
-    return model_store.authenticate(user_id, request)  # pragma: no cover - added with the trainer
+
+    served = store.served(current)
+    if served is None or user_id not in served.models:
+        served = store.refit_for(user_id)
+    if served is None or user_id not in served.models:
+        raise ModelUnavailable(f"no model could be trained for user {user_id}")
+
+    matched = served.accepts(user_id, request["features"])
+    with engine.begin() as conn:
+        repo.insert_auth_event(conn, {
+            "claimed_user_id": user_id, "model_version_id": served.version_id, "matched": matched,
+            "client_stroke_id": request.get("clientStrokeId"), "session_tag": request.get("sessionTag"),
+            "client_sequence": request.get("clientSequence"), "swiper_label": request.get("swiperLabel"),
+        })
+    return {"match": matched, "modelVersion": served.version_id}

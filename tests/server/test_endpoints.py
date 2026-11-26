@@ -8,42 +8,12 @@ from __future__ import annotations
 import concurrent.futures
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from conftest import (
-    EXAMPLE_FEATURES, START_TIME, add_legacy_stroke, add_strokes, count_rows, make_stroke, query,
-    register, table_counts,
+    EXAMPLE_FEATURES, START_TIME, add_legacy_stroke, add_strokes, assert_error, conforms, count_rows,
+    make_stroke, query, register, table_counts,
 )
-from contract import load_openapi
 from touchalytics_server import ENROLL_MIN
-
-SPEC = load_openapi()
-
-
-def _resolve(node: dict) -> dict:
-    while "$ref" in node and node["$ref"].startswith("#/components/responses/"):
-        node = SPEC["components"]["responses"][node["$ref"].rsplit("/", 1)[1]]
-    return node
-
-
-def conforms(response, path: str, method: str):
-    """Assert the response matches the contract and return its JSON body."""
-    responses = SPEC["paths"][path][method]["responses"]
-    status = str(response.status_code)
-    assert status in responses, f"{method.upper()} {path} returned undeclared status {status}"
-    schema = _resolve(responses[status])["content"]["application/json"]["schema"]
-    body = response.get_json()
-    Draft202012Validator({**schema, "components": SPEC["components"]}).validate(body)
-    return body
-
-
-def assert_error(response, path, method, status, code, field=None):
-    assert response.status_code == status, response.get_json()
-    body = conforms(response, path, method)
-    assert body["error"] == code
-    if field is not None:
-        assert body.get("field") == field
-    return body
 
 
 # ---------------------------------------------------------------- health
@@ -443,7 +413,7 @@ def test_injection_in_query_string_is_rejected(client):
     assert_error(r, "/users/{userId}/strokes", "get", 400, "VALIDATION_ERROR", "useCase")
 
 
-# ---------------------------------------------------------------- authentication (until the trainer)
+# ---------------------------------------------------------------- authentication basics (model tests: test_trainer.py)
 
 def test_authenticate_unknown_user_is_404(client):
     r = client.post("/authenticate/404", json={"features": EXAMPLE_FEATURES})
@@ -458,11 +428,15 @@ def test_authenticate_before_enrollment_is_not_enrolled(client):
     assert "3 of the 50" in body["message"]
 
 
-def test_authenticate_without_a_model_is_503(client):
+def test_first_authentication_of_a_single_user_trains_and_answers(client, sql):
+    """D12 replaces D2: one enrolled user is enough to be served."""
     register(client, 12)
     add_strokes(client, 12, ENROLL_MIN)
     r = client.post("/authenticate/12", json={"features": EXAMPLE_FEATURES})
-    assert_error(r, "/authenticate/{userId}", "post", 503, "MODEL_UNAVAILABLE")
+    assert r.status_code == 200, r.get_json()
+    body = conforms(r, "/authenticate/{userId}", "post")
+    assert set(body) == {"match", "modelVersion"}
+    assert count_rows(sql, "model_versions") == 1 and count_rows(sql, "auth_events") == 1
 
 
 def test_authenticate_validates_the_body(client):

@@ -315,20 +315,20 @@ def introduction(story, s, spec, reqs, cases):
     story.append(Paragraph("1.2 Scope", s["h2"]))
     n_reqs = sum(len(x["requirements"]) for x in reqs["sections"])
     story.append(Paragraph(
-        f"The baseline is Requirements Book Rev 2, Sections 2–10 ({n_reqs} requirements), and the "
-        "Software Design Document. Behavior the design adds to the requirements is tested through the "
-        "requirement it implements, with the design section cited. Decisions D1–D11 in "
+        f"The baseline is Requirements Book Rev 3, Sections 2–10 ({n_reqs} requirements), and the "
+        "Software Design Document, Revision 2. Behavior the design adds to the requirements is tested through the "
+        "requirement it implements, with the design section cited. Decisions D1–D12 in "
         "<font face=\"Mono\" size=\"-1\">docs/decisions.md</font> fix behavior the requirements leave "
-        "open, such as the 503 response when fewer than two users are enrolled (D2); cases that rely on "
+        "open or that the team changed, such as the per-user Isolation Forest that replaces the SVM (D12); cases that rely on "
         "a decision name it.", b))
     story.append(Paragraph("1.3 References", s["h2"]))
     refs = [
-        "Touchalytics Phase 2 Software Requirements Book, Rev 2, October 27, 2026.",
-        "Touchalytics Phase 2 Software Design Document.",
+        "Touchalytics Phase 2 Software Requirements Book, Rev 3, November 26, 2026.",
+        "Touchalytics Phase 2 Software Design Document, Revision 2, November 26, 2026.",
         "<font face=\"Mono\" size=\"-1\">api/openapi.yaml</font> (REST contract), "
         "<font face=\"Mono\" size=\"-1\">db/schema.sql</font> (database schema).",
         "<font face=\"Mono\" size=\"-1\">docs/feature-definitions.md</font> (exact feature formulas and the "
-        "worked example), <font face=\"Mono\" size=\"-1\">docs/decisions.md</font> (D1–D11).",
+        "worked example), <font face=\"Mono\" size=\"-1\">docs/decisions.md</font> (D1–D12).",
         "EE418 test-case rubric (<font face=\"Mono\" size=\"-1\">docs/course/test_cases_rubric.xlsx</font>).",
     ]
     for i, r in enumerate(refs, 1):

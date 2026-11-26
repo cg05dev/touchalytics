@@ -291,6 +291,27 @@ def test_model_rates_must_be_between_0_and_1(db):
     assert error_code(e) == ER_CHECK_CONSTRAINT_VIOLATED
 
 
+def _insert_null_metric_version(db, user_count: int) -> None:
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO model_versions (status, algorithm, random_seed, enroll_min, user_count, "
+            "sample_count, test_sample_count, accuracy, false_accept_rate, false_reject_rate, report, model_path) "
+            "VALUES ('candidate', 'isolation-forest-per-user', 42, 50, %s, 60, 12, NULL, NULL, 0.1, '{}', 'x')",
+            (user_count,),
+        )
+
+
+def test_one_user_version_may_leave_impostor_metrics_null(db):
+    """D12: with one user there are no impostor claims and no baseline to compare."""
+    _insert_null_metric_version(db, 1)
+
+
+def test_multi_user_version_needs_every_metric(db):
+    with pytest.raises(pymysql.err.OperationalError) as e:
+        _insert_null_metric_version(db, 3)
+    assert error_code(e) == ER_CHECK_CONSTRAINT_VIOLATED
+
+
 def test_auth_event_references_user_and_model(db):
     add_user(db)
     vid = add_model_version(db, "current")
