@@ -353,7 +353,7 @@ cases:
     environment: E3
     status: Planned
     requirements: ["4.4.3", "4.4.3.1", "4.4.3.2", "4.4.6.1", "4.4.6.2", "10.3"]
-    dependency: "TC-SC-02. At least two other users enrolled, so a model is current (otherwise 503, decision D2)."
+    dependency: "TC-SC-02. The service can train a model on demand (decision D12), so no other user needs to be enrolled."
     input: "User 12 with 47 stored strokes; four valid swipes in News."
     steps:
       - Log in as 12.
@@ -844,8 +844,8 @@ cases:
       - "(b) Score the hand-built set."
     expected:
       - "(a) The splits are identical (same stroke IDs) and so are the metrics. `testSampleCount` is 20% of the samples, stratified by user."
-      - "(b) Accuracy 0.8, FRR = E/N = 0.2, and FAR = E/(N(U−1)) = 0.1."
-      - The model is multi-class, and its classes are the eligible user IDs.
+      - "(b) FRR = E/N = 0.2, FAR = E/(N(U−1)) = 0.1, and accuracy = 1 − (FAR + FRR)/2 = 0.85 (decision D12)."
+      - "The version holds one model per eligible user, each fitted only on that user's training strokes (decision D12)."
 
   - id: TC-ML-03
     title: Phase 2 is reported against the Phase 1 baseline, and broken down by use case
@@ -921,7 +921,7 @@ cases:
       - "User 14 gets at most one refit attempt, then 400 `NOT_ENROLLED`. No match is invented and there is no refit loop."
 
   - id: TC-ML-07
-    title: With fewer than two enrolled users no model is served
+    title: A single enrolled user is served, and no eligible user means no model
     priority: P2
     level: Integration
     method: Automated
@@ -929,14 +929,13 @@ cases:
     status: Planned
     requirements: ["7.4.6.2", "8.4.2.2"]
     dependency: TC-ML-01.
-    input: "A database whose only enrolled user is 12, with 60 strokes."
+    input: "(a) A database whose only enrolled user is 12, with 60 strokes. (b) A database whose only user has 30 strokes."
     steps:
-      - "Call `/authenticate/12`."
-      - Run a retrain.
-      - Feed the authenticate response into the app's session controller.
+      - "(a) Call `/authenticate/12`, run a retrain, and feed the authenticate response into the app's session controller."
+      - "(b) Run a retrain."
     expected:
-      - "`/authenticate/12` returns 503 `MODEL_UNAVAILABLE` (decision D2), and the retrain summary has status `not_trained`."
-      - "The app shows Verification needs a second enrolled user and adds nothing to the authentication window."
+      - "(a) `/authenticate/12` returns 200 with a match result (decision D12). The retrain summary has status `current`, `userCount` 1, null accuracy and FAR, and no baseline. The app adds the result to the authentication window."
+      - "(b) The summary has status `not_trained` and a null `versionId`, and no `model_versions` row is added."
 
   - id: TC-ML-08
     title: Accuracy is evaluated on real strokes from the evaluation phone
@@ -1251,7 +1250,7 @@ cases:
       - "Query `strokes`, `auth_events`, and `model_versions`."
     expected:
       - "Users 21 and 22 each have exactly 50 enrollment strokes plus their verification strokes. Every row has a use case and 30 features, and none is lost or partial."
-      - The first verification call trains a model once, since two users are now enrolled. Later calls do not retrain.
+      - "The first verification call of each user trains once, adding that user (decision D12). Later calls do not retrain."
       - Most of user 21's results are matches, and user 22 is locked out within the configured K of N.
       - "`auth_events` holds one row, with a session tag, for every authenticate call."
 

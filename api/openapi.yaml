@@ -206,11 +206,11 @@ paths:
       operationId: authenticate
       summary: Does this stroke match the claimed user? — Req 6.4.1.6, 7.4.6, 8.4.1
       description: |
-        Classifies the feature vector with the current in-memory model (no training per
-        request). If the claimed user is not in the model's classes, the service retrains once
-        from MySQL and then classifies (Req 7.4.6.1). Returns only `match`, never the predicted
-        user (SDD 7.1). Every call is logged as an auth event for the lock-policy replay
-        (SDD 9.1).
+        Scores the feature vector with the claimed user's own model in the current in-memory
+        version (one Isolation Forest per user, docs/decisions.md D12; no training per request).
+        If the claimed user has no model in that version, the service retrains once from MySQL
+        and then scores (Req 7.4.6.1). Returns only `match` and the version. Every call is
+        logged as an auth event for the lock-policy replay (SDD 9.1).
 
         Client handling (Req 8.4.2.2): 400, 503, and network failures are "no result" and must
         not be counted as a mismatch.
@@ -228,19 +228,19 @@ paths:
               example: { match: true, modelVersion: 3 }
         "400":
           description: |
-            Invalid body, or the user has fewer than ENROLL_MIN stored strokes, including after
-            the one retrain attempt (Req 6.4.2.2, 7.4.6.2). error = VALIDATION_ERROR or
-            NOT_ENROLLED.
+            Invalid body, or the user has fewer than ENROLL_MIN stored strokes (Req 6.4.2.2,
+            7.4.6.2). No retrain is attempted for such a user, since it would exclude them.
+            error = VALIDATION_ERROR or NOT_ENROLLED.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503":
           description: |
-            No model can be served: fewer than two users are enrolled, so a multi-class
-            classifier cannot be trained. error = MODEL_UNAVAILABLE. The app does not count this
-            as a mismatch and shows a status such as "Verification needs a second enrolled
-            user", not an error (docs/decisions.md D2).
+            No model can be served for this user: the one retrain attempt did not produce a
+            current model that contains them. error = MODEL_UNAVAILABLE. One enrolled user is
+            enough to be served (D12, replacing D2), so this should not occur in normal use. The
+            app does not count it as a mismatch (Req 8.4.2.2).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -252,10 +252,11 @@ paths:
       summary: Train and evaluate a new model from current MySQL data — Req 6.4.1.7, 7.4
       description: |
         Runs the full trainer: load non-legacy complete strokes, exclude users below
-        ENROLL_MIN, fixed-seed stratified 80/20 split, fit the Phase 2 model and the Phase 1
-        baseline (KNN k=3 on the 11 Phase 1 features) on the same split, report both, and save
-        a version. The version becomes current only if it beats the baseline on that split
-        (SDD 11.2); otherwise it is stored as a candidate.
+        ENROLL_MIN, fixed-seed stratified 80/20 split, fit one Isolation Forest per user and the
+        Phase 1 baseline (KNN k=3 on the 11 Phase 1 features) on the same split, report both,
+        and save a version. The version becomes current only if it beats the baseline's
+        accuracy on that split, or if only one user was trained (SDD 11.2, D12); otherwise it
+        is stored as a candidate.
 
         Requires the `X-Admin-Token` header to equal the service's ADMIN_TOKEN environment
         variable. If ADMIN_TOKEN is unset, every call returns 401. Train from the CLI instead.
@@ -507,18 +508,25 @@ components:
       properties:
         match:
           type: boolean
-          description: True if the classifier's prediction equals the claimed user (Req 6.3.2).
+          description: |
+            True if the claimed user's model accepts the stroke as theirs (an inlier of that
+            user's Isolation Forest). Replaces the Req 6.3.2 wording "prediction equals the
+            claimed user" (docs/decisions.md D12).
         modelVersion: { type: integer, minimum: 1 }
 
     Metrics:
       type: object
       required: [accuracy, falseAcceptRate, falseRejectRate]
       description: |
-        With N held-out strokes, U users and E misclassified strokes (SDD 8.1):
-        FRR = E / N and FAR = E / (N × (U − 1)).
+        Every held-out stroke is a genuine claim for its own user and an impostor claim against
+        each of the other U − 1 users (docs/decisions.md D12). With N held-out strokes:
+        FRR = rejected genuine claims / N, FAR = accepted impostor claims / (N × (U − 1)), and
+        accuracy = 1 − (FAR + FRR) / 2. For the KNN baseline this gives FRR = E / N and
+        FAR = E / (N × (U − 1)) with E misclassified strokes (SDD 8.1). With one user there are
+        no impostor claims, so accuracy and FAR are null.
       properties:
-        accuracy: { type: number, minimum: 0, maximum: 1 }
-        falseAcceptRate: { type: number, minimum: 0, maximum: 1 }
+        accuracy: { type: [number, "null"], minimum: 0, maximum: 1 }
+        falseAcceptRate: { type: [number, "null"], minimum: 0, maximum: 1 }
         falseRejectRate: { type: number, minimum: 0, maximum: 1 }
 
     TrainingSummary:
@@ -530,10 +538,10 @@ components:
           enum: [current, candidate, not_trained]
           description: |
             current = saved and now served; candidate = saved but did not beat the baseline;
-            not_trained = fewer than two eligible users (see excludedUsers).
+            not_trained = no eligible user (see excludedUsers).
         versionId: { type: [integer, "null"] }
         trainedAt: { type: string, format: date-time }
-        algorithm: { type: string, examples: [svm-rbf] }
+        algorithm: { type: string, examples: [isolation-forest-per-user] }
         enrollMin: { type: integer, description: ENROLL_MIN used for exclusion (50). }
         randomSeed: { type: integer, examples: [42] }
         userCount: { type: integer, minimum: 0 }
@@ -545,12 +553,13 @@ components:
           description: |
             Phase 1 baseline on the same held-out strokes (Req 7.4.5.2): KNN with k = 3,
             unscaled, on the Phase 2 values of the 11 Phase 1 features (docs/decisions.md D8).
+            Absent when only one user was trained: there is nothing for it to tell apart.
         baselineScaled:
           $ref: "#/components/schemas/Metrics"
           description: |
             Optional comparison row: the same KNN on the same 11 features, with
             StandardScaler. Separates the gain from scaling from the gain from more features and
-            the SVM.
+            the per-user models. Absent when only one user was trained.
         byUseCase:
           type: array
           description: Phase 2 accuracy per use case on the held-out strokes (Req 7.4.5.3).
@@ -560,7 +569,7 @@ components:
             properties:
               useCase: { $ref: "#/components/schemas/UseCaseName" }
               testSamples: { type: integer, minimum: 0 }
-              accuracy: { type: number, minimum: 0, maximum: 1 }
+              accuracy: { type: [number, "null"], minimum: 0, maximum: 1 }
         excludedUsers:
           type: array
           description: Every user left out of training and why (Req 7.4.3.1).
