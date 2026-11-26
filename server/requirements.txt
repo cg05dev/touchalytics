@@ -1,6 +1,11 @@
-firebase_admin
-scikit-learn~=1.7.2
+# Phase 2 web service (touchalytics_server/) and the Phase 1 app.py
 flask~=3.1.2
+SQLAlchemy~=2.1
+pydantic~=2.14
+PyMySQL~=1.1
+cryptography>=43    # MySQL 8 caching_sha2_password auth
+scikit-learn~=1.7.2
 pandas
 numpy~=2.3.3
 joblib~=1.5.2
+firebase_admin      # Phase 1 app.py and the migration script only; the Phase 2 service never imports it
