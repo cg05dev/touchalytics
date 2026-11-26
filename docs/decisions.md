@@ -166,12 +166,15 @@ by the team; **Superseded** entries are kept for the record and name their repla
 - **Rejected:** (a) the multi-class RBF SVM of SDD 8.1, for the closed-set problem above.
   (b) Serving both, a classifier plus a one-class check: two models to evaluate and explain, and
   Section 8 says the enhancement uses the one classifier Section 7 serves.
-- **Requirement and SDD changes to make:**
-  - Req 6.3.2 *Match*: "the claimed user's model accepts the stroke".
-  - Req 7.2.1 and 7.4.4: "a multi-class classifier" becomes "one model per enrolled user".
-  - SDD 8 intro and 8.1 step 4: per-user Isolation Forest, no grid search; the FAR/FRR formula
-    above. SDD 8.2: add the per-user Isolation Forest row as *Selected* and mark the SVM rejected.
-  - SDD 11.2 promotion: the one-user case.
+- **Requirement and SDD changes (made):**
+  - Requirements Book **Rev 3** (`requirements-book-rev3-marked.pdf`), new text underlined in blue:
+    6.3.2 *Match*, the 6.5 example, 7.2.1, 7.3.2, 7.3.3, 7.4.4 and 7.4.6.1. Numbers unchanged.
+  - SDD **Revision 2**: 2.3 (the closed-set limitation becomes the fixed false-reject rate), 7.1,
+    the Section 8 intro, 8.1 steps 4 and 7 and the formula, the ModelStore paragraph, the 8.2
+    classifier and match-rule rows, 11.2 promotion, 11.4 (now the requirement changes as they
+    stand) and a new 11.5 revision history.
+  - The PDFs have no editable source, so `docs/spec-revisions/apply_d12.py` makes these edits in
+    place from the Rev 2 files in git history; re-run it rather than editing the PDFs by hand.
   - Test case specification: TC-ML-02 (accuracy 0.85 in the hand-built example, one model per
     user) and TC-ML-07 (a single enrolled user is served).
 

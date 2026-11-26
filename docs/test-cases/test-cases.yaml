@@ -12,7 +12,7 @@ meta:
   authors: [Christian Garrelts, Marqus McIntosh, Brendan Kelley]
   revision: Revision 1
   date: November 11, 2026
-  baseline: Requirements Book Rev 2 (October 27, 2026) and Software Design Document
+  baseline: Requirements Book Rev 3 (November 26, 2026) and Software Design Document Revision 2
 
 priorities:
   - id: P1
