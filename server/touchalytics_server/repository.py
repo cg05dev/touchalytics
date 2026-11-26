@@ -1,0 +1,169 @@
+"""All SQL in the service (SDD 7.1, layer 4).
+
+Every statement is a module-level constant with bound parameters (Req 6.4.3, 9.3.3): no value
+from a request is ever formatted into SQL text. The only text built at import time is the list of
+feature columns, which comes from features.FEATURE_COLUMNS, a constant. tests/server/
+test_sql_safety.py enforces this.
+
+Functions take an open SQLAlchemy Connection; the caller owns the transaction.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Iterable, Optional
+
+from sqlalchemy import text
+from sqlalchemy.engine import Connection
+
+from .features import FEATURE_COLUMNS, FEATURE_ORDER
+
+EPOCH = datetime(1970, 1, 1)
+_COLS = ", ".join(FEATURE_COLUMNS)
+_PARAMS = ", ".join(f":{c}" for c in FEATURE_COLUMNS)
+_SET = ", ".join(f"{c} = :{c}" for c in FEATURE_COLUMNS)
+
+SELECT_ONE = text("SELECT 1")
+SELECT_USER = text("SELECT user_id, registered_at FROM users WHERE user_id = :user_id")
+INSERT_USER = text("INSERT INTO users (user_id) VALUES (:user_id)")
+USE_CASE_EXISTS = text("SELECT 1 FROM use_cases WHERE name = :name")
+COUNT_PHASE2_STROKES = text(
+    "SELECT COUNT(*) FROM strokes WHERE user_id = :user_id AND is_legacy = FALSE"
+)
+SELECT_BY_CLIENT_ID = text(
+    "SELECT stroke_id, user_id FROM strokes WHERE client_stroke_id = :client_stroke_id"
+)
+SELECT_STROKE_FOR_UPDATE = text(
+    "SELECT stroke_id, user_id, client_stroke_id, is_legacy FROM strokes "
+    "WHERE stroke_id = :stroke_id FOR UPDATE"
+)
+INSERT_STROKE = text(
+    "INSERT INTO strokes (client_stroke_id, user_id, use_case, started_at, ended_at, device_model, "
+    f"is_legacy, {_COLS}) VALUES (:client_stroke_id, :user_id, :use_case, :started_at, :ended_at, "
+    f":device_model, FALSE, {_PARAMS})"
+)
+UPDATE_STROKE = text(
+    "UPDATE strokes SET use_case = :use_case, started_at = :started_at, ended_at = :ended_at, "
+    f"device_model = :device_model, {_SET} WHERE stroke_id = :stroke_id"
+)
+INSERT_POINT = text(
+    "INSERT INTO touch_points (stroke_id, seq, x, y, t, pressure, size, orientation) "
+    "VALUES (:stroke_id, :seq, :x, :y, :t, :pressure, :size, :orientation)"
+)
+DELETE_POINTS = text("DELETE FROM touch_points WHERE stroke_id = :stroke_id")
+# Optional filters use the "(:p IS NULL OR col = :p)" form so each query stays one constant.
+LIST_STROKES = text(
+    "SELECT stroke_id, client_stroke_id, user_id, use_case, started_at, ended_at, device_model, "
+    f"is_legacy, {_COLS} FROM strokes WHERE user_id = :user_id "
+    "AND (:use_case IS NULL OR use_case = :use_case) "
+    "AND (:include_legacy OR is_legacy = FALSE) "
+    "ORDER BY started_at, stroke_id"
+)
+LIST_POINTS = text(
+    "SELECT p.stroke_id, p.x, p.y, p.t, p.pressure, p.size, p.orientation "
+    "FROM touch_points p JOIN strokes s ON s.stroke_id = p.stroke_id "
+    "WHERE s.user_id = :user_id "
+    "AND (:use_case IS NULL OR s.use_case = :use_case) "
+    "AND (:include_legacy OR s.is_legacy = FALSE) "
+    "ORDER BY p.stroke_id, p.seq"
+)
+CURRENT_MODEL_VERSION = text("SELECT version_id FROM model_versions WHERE status = 'current'")
+
+
+# ---------------------------------------------------------------- conversions
+
+def to_datetime(epoch_ms: int) -> datetime:
+    """UTC epoch milliseconds -> naive UTC datetime for a DATETIME(3) column."""
+    return EPOCH + timedelta(milliseconds=epoch_ms)
+
+
+def to_epoch_ms(value: datetime) -> int:
+    return (value - EPOCH) // timedelta(milliseconds=1)
+
+
+def _feature_params(features: dict) -> dict:
+    return {col: float(features[name]) for name, col in zip(FEATURE_ORDER, FEATURE_COLUMNS)}
+
+
+# ---------------------------------------------------------------- users
+
+def ping(conn: Connection) -> None:
+    conn.execute(SELECT_ONE)
+
+
+def get_user(conn: Connection, user_id: int) -> Optional[dict]:
+    row = conn.execute(SELECT_USER, {"user_id": user_id}).first()
+    return None if row is None else {"user_id": row.user_id, "registered_at": row.registered_at}
+
+
+def insert_user(conn: Connection, user_id: int) -> None:
+    conn.execute(INSERT_USER, {"user_id": user_id})
+
+
+def use_case_exists(conn: Connection, name: str) -> bool:
+    return conn.execute(USE_CASE_EXISTS, {"name": name}).first() is not None
+
+
+def count_phase2_strokes(conn: Connection, user_id: int) -> int:
+    return int(conn.execute(COUNT_PHASE2_STROKES, {"user_id": user_id}).scalar_one())
+
+
+def current_model_version(conn: Connection) -> Optional[int]:
+    return conn.execute(CURRENT_MODEL_VERSION).scalar_one_or_none()
+
+
+# ---------------------------------------------------------------- strokes
+
+def find_by_client_id(conn: Connection, client_stroke_id: str) -> Optional[dict]:
+    row = conn.execute(SELECT_BY_CLIENT_ID, {"client_stroke_id": client_stroke_id}).first()
+    return None if row is None else {"stroke_id": row.stroke_id, "user_id": row.user_id}
+
+
+def lock_stroke(conn: Connection, stroke_id: int) -> Optional[dict]:
+    row = conn.execute(SELECT_STROKE_FOR_UPDATE, {"stroke_id": stroke_id}).first()
+    if row is None:
+        return None
+    return {"stroke_id": row.stroke_id, "user_id": row.user_id,
+            "client_stroke_id": row.client_stroke_id, "is_legacy": bool(row.is_legacy)}
+
+
+def insert_stroke(conn: Connection, user_id: int, stroke: dict) -> int:
+    params = {
+        "client_stroke_id": stroke["clientStrokeId"],
+        "user_id": user_id,
+        "use_case": stroke["useCase"],
+        "started_at": to_datetime(stroke["startTime"]),
+        "ended_at": to_datetime(stroke["endTime"]),
+        "device_model": stroke.get("deviceModel"),
+        **_feature_params(stroke["features"]),
+    }
+    return int(conn.execute(INSERT_STROKE, params).lastrowid)
+
+
+def update_stroke(conn: Connection, stroke_id: int, stroke: dict) -> None:
+    conn.execute(UPDATE_STROKE, {
+        "stroke_id": stroke_id,
+        "use_case": stroke["useCase"],
+        "started_at": to_datetime(stroke["startTime"]),
+        "ended_at": to_datetime(stroke["endTime"]),
+        "device_model": stroke.get("deviceModel"),
+        **_feature_params(stroke["features"]),
+    })
+
+
+def insert_points(conn: Connection, stroke_id: int, points: Iterable[dict]) -> None:
+    rows = [{"stroke_id": stroke_id, "seq": seq, **p} for seq, p in enumerate(points)]
+    conn.execute(INSERT_POINT, rows)  # one executemany; PyMySQL sends it as a multi-row INSERT
+
+
+def delete_points(conn: Connection, stroke_id: int) -> None:
+    conn.execute(DELETE_POINTS, {"stroke_id": stroke_id})
+
+
+def list_strokes(conn: Connection, user_id: int, use_case: Optional[str], include_legacy: bool) -> list:
+    return list(conn.execute(LIST_STROKES, {
+        "user_id": user_id, "use_case": use_case, "include_legacy": include_legacy}))
+
+
+def list_points(conn: Connection, user_id: int, use_case: Optional[str], include_legacy: bool) -> list:
+    return list(conn.execute(LIST_POINTS, {
+        "user_id": user_id, "use_case": use_case, "include_legacy": include_legacy}))

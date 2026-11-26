@@ -1,0 +1,184 @@
+"""Business rules (SDD 7.1, layer 3): the enrollment threshold, idempotent inserts, and the
+checks that need the database (user exists, use case registered, stroke not legacy).
+
+Each function runs in one transaction from `engine.begin()`. If anything raises, SQLAlchemy rolls
+the transaction back, so a stroke and its points are stored together or not at all (Req 5.4.4).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+
+from . import repository as repo
+from .errors import Conflict, ModelUnavailable, NotEnrolled, NotFound, ValidationFailed
+from .features import FEATURE_COLUMNS, FEATURE_ORDER
+
+ER_DUP_ENTRY = 1062
+POINT_FIELDS = ("x", "y", "t", "pressure", "size", "orientation")
+
+
+def _iso(value: datetime) -> str:
+    return value.replace(tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _require_user(conn, user_id: int) -> dict:
+    user = repo.get_user(conn, user_id)
+    if user is None:
+        raise NotFound(f"user {user_id} is not registered", field="userId")
+    return user
+
+
+def _require_use_case(conn, name: str, field: str = "useCase") -> None:
+    if not repo.use_case_exists(conn, name):
+        raise ValidationFailed(f"{field}: '{name}' is not a registered use case", field=field)
+
+
+def _is_duplicate(exc: IntegrityError, key: str) -> bool:
+    args = getattr(exc.orig, "args", ())
+    return bool(args) and args[0] == ER_DUP_ENTRY and key in str(args[1] if len(args) > 1 else "")
+
+
+# ---------------------------------------------------------------- health and users
+
+def health(engine: Engine) -> dict:
+    try:
+        with engine.connect() as conn:
+            repo.ping(conn)
+            version = repo.current_model_version(conn)
+        return {"status": "ok", "database": "ok", "modelVersion": version}
+    except Exception:
+        return {"status": "ok", "database": "unavailable", "modelVersion": None}
+
+
+def register_user(engine: Engine, user_id: int) -> tuple[dict, bool]:
+    """Returns (User, created). Idempotent: a second call returns the original registration."""
+    try:
+        with engine.begin() as conn:
+            user = repo.get_user(conn, user_id)
+            created = user is None
+            if created:
+                repo.insert_user(conn, user_id)
+                user = repo.get_user(conn, user_id)
+    except IntegrityError as exc:
+        if not _is_duplicate(exc, "PRIMARY"):
+            raise
+        with engine.connect() as conn:  # another request registered it first
+            user, created = repo.get_user(conn, user_id), False
+    return {"userId": user["user_id"], "registeredAt": _iso(user["registered_at"])}, created
+
+
+def stroke_count(engine: Engine, user_id: int, enroll_min: int) -> dict:
+    with engine.connect() as conn:
+        _require_user(conn, user_id)
+        count = repo.count_phase2_strokes(conn, user_id)
+    return {"userId": user_id, "count": count, "required": enroll_min}
+
+
+# ---------------------------------------------------------------- strokes
+
+def insert_stroke(engine: Engine, user_id: int, stroke: dict) -> tuple[dict, bool]:
+    """Store a stroke and its points in one transaction. Returns (StrokeCreated, created).
+
+    `clientStrokeId` is the idempotency key (Req 4.4.4.2): re-sending a stored stroke returns its
+    existing ID and writes nothing, including when two copies race each other.
+    """
+    client_id = stroke["clientStrokeId"]
+    try:
+        with engine.begin() as conn:
+            _require_user(conn, user_id)
+            existing = repo.find_by_client_id(conn, client_id)
+            if existing is not None:
+                return _existing(existing, user_id, client_id), False
+            _require_use_case(conn, stroke["useCase"])
+            stroke_id = repo.insert_stroke(conn, user_id, stroke)
+            repo.insert_points(conn, stroke_id, stroke["points"])
+    except IntegrityError as exc:
+        if not _is_duplicate(exc, "uq_strokes_client_stroke_id"):
+            raise
+        with engine.connect() as conn:  # a concurrent retry stored it first
+            return _existing(repo.find_by_client_id(conn, client_id), user_id, client_id), False
+    return {"strokeId": stroke_id, "clientStrokeId": client_id}, True
+
+
+def _existing(existing: dict, user_id: int, client_id: str) -> dict:
+    if existing["user_id"] != user_id:
+        raise ValidationFailed("clientStrokeId: already used by a stroke of another user",
+                               field="clientStrokeId")
+    return {"strokeId": existing["stroke_id"], "clientStrokeId": client_id}
+
+
+def update_stroke(engine: Engine, stroke_id: int, stroke: dict) -> dict:
+    """Replace a stroke's features, times, use case and points (Req 6.4.1.5)."""
+    client_id = stroke["clientStrokeId"]
+    with engine.begin() as conn:
+        current = repo.lock_stroke(conn, stroke_id)
+        if current is None:
+            raise NotFound(f"stroke {stroke_id} does not exist", field="strokeId")
+        if current["is_legacy"]:
+            raise Conflict(f"stroke {stroke_id} is a migrated Phase 1 stroke and cannot be updated "
+                           "(it has no raw points to recompute from)")
+        if current["client_stroke_id"] != client_id:
+            raise Conflict("clientStrokeId: does not match the stored stroke (a PUT cannot move a "
+                           "stroke to another key)", field="clientStrokeId")
+        _require_use_case(conn, stroke["useCase"])
+        repo.update_stroke(conn, stroke_id, stroke)
+        repo.delete_points(conn, stroke_id)
+        repo.insert_points(conn, stroke_id, stroke["points"])
+    return {"strokeId": stroke_id, "clientStrokeId": client_id}
+
+
+def list_strokes(engine: Engine, user_id: int, use_case: Optional[str], include_legacy: bool,
+                 include_points: bool) -> dict:
+    with engine.connect() as conn:
+        _require_user(conn, user_id)
+        if use_case is not None:
+            _require_use_case(conn, use_case)
+        rows = repo.list_strokes(conn, user_id, use_case, include_legacy)
+        points = repo.list_points(conn, user_id, use_case, include_legacy) if include_points else []
+
+    by_stroke: dict[int, list] = {}
+    for p in points:
+        # Use the mapping, not attributes: Row.t is a SQLAlchemy attribute, not the `t` column.
+        m = p._mapping
+        by_stroke.setdefault(m["stroke_id"], []).append({k: m[k] for k in POINT_FIELDS})
+
+    strokes = []
+    for r in rows:
+        m = r._mapping
+        features = {name: m[col] for name, col in zip(FEATURE_ORDER, FEATURE_COLUMNS)}
+        if features["phoneOrientation"] is not None:
+            features["phoneOrientation"] = int(features["phoneOrientation"])
+        record = {
+            "strokeId": m["stroke_id"],
+            "clientStrokeId": m["client_stroke_id"],
+            "userId": m["user_id"],
+            "useCase": m["use_case"],
+            "startTime": repo.to_epoch_ms(m["started_at"]),
+            "endTime": repo.to_epoch_ms(m["ended_at"]),
+            "deviceModel": m["device_model"],
+            "isLegacy": bool(m["is_legacy"]),
+            "features": features,
+        }
+        if include_points:
+            record["points"] = by_stroke.get(m["stroke_id"], [])
+        strokes.append(record)
+    return {"userId": user_id, "strokes": strokes}
+
+
+# ---------------------------------------------------------------- authentication
+
+def authenticate(engine: Engine, user_id: int, request: dict, enroll_min: int, model_store) -> dict:
+    """Checks the claim can be served. Classification needs the trainer's ModelStore, which is
+    not built yet, so with no store this ends in 503 MODEL_UNAVAILABLE: the contract's answer
+    when no model can be served, which the app treats as "no result", not a mismatch."""
+    with engine.connect() as conn:
+        _require_user(conn, user_id)
+        count = repo.count_phase2_strokes(conn, user_id)
+    if count < enroll_min:
+        raise NotEnrolled(f"user {user_id} has {count} of the {enroll_min} strokes needed to verify")
+    if model_store is None:
+        raise ModelUnavailable("no trained model is available yet")
+    return model_store.authenticate(user_id, request)  # pragma: no cover - added with the trainer

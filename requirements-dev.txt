@@ -8,3 +8,5 @@ cryptography>=43    # MySQL 8 caching_sha2_password auth
 reportlab~=4.5     # builds docs/test-case-specification.pdf
 python-docx~=1.2   # builds docs/code-inspection/*.docx
 openpyxl~=3.1      # builds docs/code-inspection/pre-inspection-log.xlsx
+jsonschema~=4.26   # checks service responses against api/openapi.yaml
+-r server/requirements.txt
