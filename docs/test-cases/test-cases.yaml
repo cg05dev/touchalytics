@@ -963,7 +963,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Implemented
     requirements: ["8.4.2", "8.4.2.1", "8.4.3", "8.4.3.4"]
     dependency: None.
     input: "`AuthWindow` with N = 8 and K = 5. Result sequences (M = match, X = mismatch): (a) MMMMMMMM; (b) XXMMMMMM; (c) MMMXXXXX; (d) XMXMXMXMX; (e) XXXXMMMMMXXXXX."
@@ -983,7 +983,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Implemented
     requirements: ["8.4.2", "8.4.2.2", "8.4.3"]
     dependency: TC-CA-01.
     input: "(a) Results for sequences 5, 3, 4 arriving in that order. (b) A result tagged with the previous session epoch, arriving after re-login. (c) 5 network failures and 2 HTTP 503s, then 4 mismatches."
@@ -1059,7 +1059,7 @@ cases:
     level: Evaluation
     method: Automated
     environment: E4
-    status: Planned
+    status: Partially implemented
     requirements: ["8.4.5", "8.4.5.1", "8.4.5.2", "8.4.5.3", "9.8.2", "10.5"]
     dependency: "TC-CA-01, TC-ML-08."
     input: "(a) Synthetic `auth_events` with known answers: 8 genuine matches, then a handoff at sequence 9 to an impostor who always mismatches. (b) F6 sessions with swiper labels."

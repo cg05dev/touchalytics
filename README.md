@@ -30,8 +30,8 @@ server/           Python web service + trainer. Phase 1 TouchalyticsServer → P
 docs/             Requirements book, design document, course materials
 ```
 
-Planned (per the design doc): `scripts/` (Firebase migration, lock-policy replay) and a root
-`Makefile` with `make test`.
+Planned (per the design doc): `scripts/` (Firebase migration) and a root `Makefile` with
+`make test`.
 
 ### Changing the contract
 
@@ -63,7 +63,21 @@ cd server
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python app.py                    # listens on :5001
+export DATABASE_URL='mysql+pymysql://touchalytics_svc:PASSWORD@127.0.0.1:3306/touchalytics'
+flask --app 'touchalytics_server:create_app()' run --host 127.0.0.1 --port 5001
+```
+
+Keep it bound to `127.0.0.1` with debug off. `TOUCHALYTICS_ENROLL_MIN` (default 50) and
+`TOUCHALYTICS_MODEL_DIR` are optional. `python -m touchalytics_server.trainer` trains a model by
+hand (the service also trains on demand).
+
+To evaluate the lock policy (Req 8.4.5), record sessions with a swiper label: long-press the
+app's toolbar to open the session settings, enter who is swiping, and change it at each handoff.
+Then replay them at several (K, N) settings:
+
+```bash
+python -m touchalytics_server.replay                  # (5,8), (3,5), (7,10) as a table
+python -m touchalytics_server.replay --policy 4,6 --json
 ```
 
 ### Android app
@@ -71,8 +85,11 @@ python app.py                    # listens on :5001
 1. Open `android/` in Android Studio and let Gradle sync. The wrapper is Gradle 9.2.1, which runs on
    Android Studio's bundled JDK (25). If Android Studio offers to upgrade the Android Gradle Plugin
    to 9.x, decline for now. That upgrade should be its own deliberate change.
-2. Set `SERVER_BASE_URL` in `Constants.java`. From the emulator, your computer is
-   `http://10.0.2.2:5001/`. From a physical phone, use your computer's LAN IP.
+2. The app talks to `http://10.0.2.2:5001/`, which is your computer as seen from the emulator.
+   For a phone over USB, run `adb reverse tcp:5001 tcp:5001` and build with
+   `-Ptouchalytics.serverUrl=http://127.0.0.1:5001/`, so the service can stay on localhost.
+3. The emulator needs hardware graphics (Device Manager → edit the device → Graphics: Hardware).
+   With software rendering it can crash on boot.
 
 ### Phase 1 only: Firebase
 
