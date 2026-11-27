@@ -24,6 +24,7 @@ Reference requirement numbers in commits and PRs (`Req 5.4.4`) so work stays tra
 ```
 api/openapi.yaml  REST contract (Req 6.4.4). The single source of truth for the 30 feature names and their order
 db/schema.sql     MySQL 8.4 schema (SDD 6.1). Constraints enforce the data rules (Req 5.4)
+db/migrations/    Upgrades for databases loaded from an older schema.sql
 tests/            Cross-component tests: contract consistency + schema against real MySQL
 android/          Android app (Java, API 24+). Phase 1 TouchalyticsApp → Phase 2 client
 server/           Python web service + trainer. Phase 1 TouchalyticsServer → Phase 2 Flask/MySQL service
@@ -66,6 +67,10 @@ pip install -r requirements.txt
 export DATABASE_URL='mysql+pymysql://touchalytics_svc:PASSWORD@127.0.0.1:3306/touchalytics'
 flask --app 'touchalytics_server:create_app()' run --host 127.0.0.1 --port 5001
 ```
+
+A database loaded from an older `db/schema.sql` needs the scripts in `db/migrations/` that came
+after it, in order; a new database needs only `db/schema.sql`. Without
+`001_d13_training_exclusions.sql`, every stroke upload fails with an unknown-column error.
 
 Keep it bound to `127.0.0.1` with debug off. `TOUCHALYTICS_ENROLL_MIN` (default 50) and
 `TOUCHALYTICS_MODEL_DIR` are optional. `python -m touchalytics_server.trainer` trains a model by
