@@ -10,7 +10,9 @@ phone changes hands. This script runs those sessions through the same sliding wi
 * false-lock rate: labelled sessions in which the genuine swiper was locked, over all labelled
   sessions.
 
-The genuine swiper of a session is its first label; any other label is an impostor. A lock
+The genuine swiper of a session is its first label; any other label is an impostor, and an
+unlabelled result is the genuine swiper's, since clearing the label ends evaluation. These are
+the same rules the service uses to exclude strokes from training (docs/decisions.md D13). A lock
 simulates re-login: the window starts empty again, and an impostor who was locked out is not
 replayed further until the genuine swiper returns. Sessions without labels are counted but not
 scored, because nothing says who swiped.
@@ -111,12 +113,10 @@ def replay_session(events: list[dict], k: int, n: int) -> tuple[list[int], int, 
     window = Window(k, n)
     detections: list[int] = []
     never = false_locks = 0
-    label = genuine
     impostor_swipes: Optional[int] = None  # counting since the handoff; None while genuine
     locked_out = False                     # the impostor was locked; skip until genuine returns
     for i, e in enumerate(events):
-        label = e["swiper_label"] or label  # an unlabeled event continues the current swiper
-        impostor = label != genuine
+        impostor = (e["swiper_label"] or genuine) != genuine  # unlabelled: the owner (D13)
         if impostor and impostor_swipes is None and not locked_out:
             impostor_swipes = 0             # handoff
         if not impostor:

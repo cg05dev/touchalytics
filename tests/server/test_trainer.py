@@ -110,7 +110,7 @@ def test_trainer_uses_only_complete_phase2_rows_of_eligible_users(engine, sql, m
     assert summary["userCount"] == 11 and summary["sampleCount"] == 655
     excluded = {e["userId"]: (e["reason"], e["strokeCount"]) for e in summary["excludedUsers"]}
     assert excluded == {40: ("too_few_strokes", 40), 41: ("legacy_only", 0), 43: ("too_few_strokes", 0)}
-    assert summary["excludedRows"] == {"legacy": 100, "incomplete": 0}
+    assert summary["excludedRows"] == {"legacy": 100, "incomplete": 0, "otherSwiper": 0, "lockedWindow": 0}
 
     ds = load_dataset(engine, CONFIG.enroll_min)
     legacy_ids = {r[0] for r in query(sql, "SELECT stroke_id FROM strokes WHERE is_legacy")}

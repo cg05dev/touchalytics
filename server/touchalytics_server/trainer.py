@@ -89,6 +89,7 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
         rows = repo.load_training_rows(conn)
 
     legacy = incomplete = 0
+    excluded_strokes: dict[str, int] = defaultdict(int)
     legacy_users: set[int] = set()
     by_user: dict[int, list] = defaultdict(list)
     for row in rows:
@@ -96,6 +97,9 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
         if m["is_legacy"]:
             legacy += 1
             legacy_users.add(m["user_id"])
+            continue
+        if m["excluded_reason"] is not None:  # another swiper, or a locked window (D13)
+            excluded_strokes[m["excluded_reason"]] += 1
             continue
         values = [m[c] for c in FEATURE_COLUMNS]
         if any(v is None for v in values):
@@ -120,7 +124,9 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
         use_cases=np.array([s[2] for s in kept], dtype=object),
         X=np.array([s[3] for s in kept], dtype=np.float64).reshape(len(kept), len(FEATURE_ORDER)),
         excluded_users=excluded,
-        excluded_rows={"legacy": legacy, "incomplete": incomplete},
+        excluded_rows={"legacy": legacy, "incomplete": incomplete,
+                       "otherSwiper": excluded_strokes["other-swiper"],
+                       "lockedWindow": excluded_strokes["locked-window"]},
     )
 
 

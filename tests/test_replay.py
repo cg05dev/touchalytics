@@ -106,9 +106,11 @@ def test_unlabelled_sessions_are_counted_but_not_scored():
     assert report["policies"][0]["sessions"] == 1
 
 
-def test_an_unlabelled_event_continues_the_current_swiper():
+def test_an_unlabelled_event_is_the_owners():
+    """D13: clearing the label ends evaluation, so the owner is swiping again."""
     labels = ["a"] * 8 + ["b"] + [None] * 4
-    assert replay_session(events("M" * 8 + "XXXXX", labels), 5, 8) == ([5], 0, 0)
+    # b's one mismatch ends unlocked; the owner's 4 mismatches then complete 5 of 8: a false lock.
+    assert replay_session(events("M" * 8 + "XXXXX", labels), 5, 8) == ([], 1, 1)
 
 
 def test_sessions_are_replayed_in_capture_order_whatever_the_row_order():

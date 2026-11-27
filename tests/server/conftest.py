@@ -24,7 +24,7 @@ from reference_features import (  # noqa: E402
 )
 
 TEST_DATABASE = "touchalytics_test"  # created by the schema_db fixture in tests/conftest.py
-TABLES_TO_CLEAR = ("auth_events", "touch_points", "strokes", "users", "model_versions")
+TABLES_TO_CLEAR = ("auth_events", "touch_points", "strokes", "session_locks", "users", "model_versions")
 
 # Fixture F2 of the test case specification: the worked example as an upload.
 EXAMPLE_FEATURES = extract(EXAMPLE_POINTS, EXAMPLE_PREVIOUS_STROKE_END_T, EXAMPLE_PHONE_ORIENTATION)

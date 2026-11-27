@@ -93,6 +93,7 @@ def insert_stroke(engine: Engine, user_id: int, stroke: dict) -> tuple[dict, boo
             if existing is not None:
                 return _existing(existing, user_id, client_id), False
             _require_use_case(conn, stroke["useCase"])
+            stroke = {**stroke, "excludedReason": _exclusion(conn, user_id, stroke)}
             stroke_id = repo.insert_stroke(conn, user_id, stroke)
             repo.insert_points(conn, stroke_id, stroke["points"])
     except IntegrityError as exc:
@@ -101,6 +102,17 @@ def insert_stroke(engine: Engine, user_id: int, stroke: dict) -> tuple[dict, boo
         with engine.connect() as conn:  # a concurrent retry stored it first
             return _existing(repo.find_by_client_id(conn, client_id), user_id, client_id), False
     return {"strokeId": stroke_id, "clientStrokeId": client_id}, True
+
+
+def _exclusion(conn, user_id: int, stroke: dict) -> Optional[str]:
+    """D13: in an evaluation session the first swiper label stored is the owner's. A stroke
+    with any other label is kept for the record but not used for training or the count.
+    The app uploads in capture order, so the owner's first stroke is always stored first."""
+    label, tag = stroke.get("swiperLabel"), stroke.get("sessionTag")
+    if label is None or tag is None:
+        return None
+    owner = repo.session_owner_label(conn, user_id, tag)
+    return "other-swiper" if owner is not None and owner != label else None
 
 
 def _existing(existing: dict, user_id: int, client_id: str) -> dict:
@@ -160,12 +172,44 @@ def list_strokes(engine: Engine, user_id: int, use_case: Optional[str], include_
             "endTime": repo.to_epoch_ms(m["ended_at"]),
             "deviceModel": m["device_model"],
             "isLegacy": bool(m["is_legacy"]),
+            "excludedReason": m["excluded_reason"],
             "features": features,
         }
         if include_points:
             record["points"] = by_stroke.get(m["stroke_id"], [])
         strokes.append(record)
     return {"userId": user_id, "strokes": strokes}
+
+
+# ---------------------------------------------------------------- session locks (D13)
+
+def report_lock(engine: Engine, user_id: int, report: dict) -> tuple[dict, bool]:
+    """Record a lock and exclude its window's strokes from training. Returns (LockRecorded, created).
+
+    `clientLockId` is the idempotency key, as `clientStrokeId` is for strokes: a repeat returns
+    the original lock and changes nothing.
+    """
+    client_id = report["clientLockId"]
+    try:
+        with engine.begin() as conn:
+            _require_user(conn, user_id)
+            existing = repo.find_lock(conn, client_id)
+            if existing is not None:
+                return _existing_lock(existing, user_id), False
+            lock_id = repo.insert_lock(conn, user_id, report)
+            marked = repo.mark_locked_window(conn, user_id, lock_id, report["clientStrokeIds"])
+    except IntegrityError as exc:
+        if not _is_duplicate(exc, "uq_session_locks_client_lock_id"):
+            raise
+        with engine.connect() as conn:  # a concurrent retry stored it first
+            return _existing_lock(repo.find_lock(conn, client_id), user_id), False
+    return {"lockId": lock_id, "excludedStrokes": marked}, True
+
+
+def _existing_lock(existing: dict, user_id: int) -> dict:
+    if existing["user_id"] != user_id:
+        raise ValidationFailed("clientLockId: already used by a lock of another user", field="clientLockId")
+    return {"lockId": existing["lock_id"], "excludedStrokes": 0}
 
 
 # ---------------------------------------------------------------- authentication

@@ -31,6 +31,10 @@ public interface TouchalyticsApi {
     @POST("users/{userId}/strokes")
     Call<ResponseBody> insertStroke(@Path("userId") int userId, @Body RequestBody strokeInput);
 
+    /** A session lock: the strokes in its window are kept but not trained on (D13). */
+    @POST("users/{userId}/locks")
+    Call<ResponseBody> reportLock(@Path("userId") int userId, @Body RequestBody lockReport);
+
     /** Verification (Req 4.3.2): does this stroke match the logged-in user? */
     @POST("authenticate/{userId}")
     Call<ApiModels.AuthenticationResult> authenticate(@Path("userId") int userId, @Body JsonObject request);

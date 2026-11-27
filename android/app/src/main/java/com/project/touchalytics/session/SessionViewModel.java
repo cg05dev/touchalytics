@@ -15,6 +15,7 @@ import androidx.lifecycle.SavedStateHandle;
 
 import com.project.touchalytics.api.ApiClient;
 import com.project.touchalytics.api.ApiModels;
+import com.project.touchalytics.api.StrokePayload;
 import com.project.touchalytics.capture.CapturedStroke;
 import com.project.touchalytics.capture.SwipeCaptureLayout;
 import com.project.touchalytics.queue.AppDatabase;
@@ -23,6 +24,7 @@ import com.project.touchalytics.queue.ServerCount;
 import com.project.touchalytics.queue.StrokeQueueDao;
 import com.project.touchalytics.queue.UploadWorker;
 
+import java.util.List;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -130,7 +132,7 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         saveAuth();
         publish();
         if (lockedNow) {
-            locked.setValue(true);
+            onLocked();
         }
     }
 
@@ -169,12 +171,15 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         }
         SessionStatus now = status.getValue();
         boolean verify = now != null && now.mode == SessionStatus.Mode.VERIFICATION;
-        worker.execute(() -> handle(stroke, verify));
+        String tag = state.get(KEY_SESSION_TAG);
+        String swiper = swiperLabel();  // read here, on the UI thread, with the stroke it labels
+        worker.execute(() -> handle(stroke, verify, tag, swiper));
     }
 
-    private void handle(CapturedStroke stroke, boolean verify) {
+    private void handle(CapturedStroke stroke, boolean verify, String tag, String swiper) {
         String clientStrokeId = UUID.randomUUID().toString();
-        StrokeProcessor.Outcome outcome = processor.process(stroke, clientStrokeId, Build.MODEL);
+        // The session and label let the service keep another swiper's strokes out of training (D13).
+        StrokeProcessor.Outcome outcome = processor.process(stroke, clientStrokeId, Build.MODEL, tag, swiper);
         if (!outcome.accepted) {
             Log.d(TAG, "stroke dropped: " + outcome.rejectionReason);  // taps and short touches
             rejected.postValue(outcome.rejectionReason);
@@ -192,7 +197,7 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         UploadWorker.schedule(getApplication());
 
         if (verify) {
-            main.post(() -> authenticate(outcome));  // posted in capture order, so sequences are too
+            main.post(() -> authenticate(outcome, swiper));  // posted in capture order, so sequences are too
         }
     }
 
@@ -200,15 +205,15 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
      * Verification in the background of every use case (Req 8.4.1). Only a 200 is a result;
      * 400, 503 and network errors add nothing to the window (Req 8.4.2.2).
      */
-    private void authenticate(StrokeProcessor.Outcome outcome) {
+    private void authenticate(StrokeProcessor.Outcome outcome, String swiper) {
         if (auth.isLocked()) {
             return;
         }
-        AuthSession.Ticket ticket = auth.next();
+        AuthSession.Ticket ticket = auth.next(outcome.clientStrokeId);
         saveAuth();
         String tag = state.get(KEY_SESSION_TAG);
         ApiClient.api().authenticate(userId, ApiModels.authenticationRequest(outcome.features,
-                outcome.clientStrokeId, tag, ticket.sequence, swiperLabel()))
+                outcome.clientStrokeId, tag, ticket.sequence, swiper))
                 .enqueue(new Callback<ApiModels.AuthenticationResult>() {
                     @Override
                     public void onResponse(@NonNull Call<ApiModels.AuthenticationResult> call,
@@ -237,8 +242,34 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         publish();
         if (lockedNow) {
             Log.i(TAG, "session locked: " + auth.policy() + " mismatches");
-            locked.setValue(true);
+            onLocked();
         }
+    }
+
+    /**
+     * Queue the lock report behind the strokes it names (D13), then leave the use case. Every
+     * stroke in the window was queued before its /authenticate call, so it is ahead in the queue.
+     */
+    private void onLocked() {
+        List<String> ids = auth.windowStrokeIds();
+        AuthPolicy policy = auth.policy();
+        String tag = state.get(KEY_SESSION_TAG);
+        long now = System.currentTimeMillis();
+        if (!ids.isEmpty() && tag != null) {
+            String clientLockId = UUID.randomUUID().toString();
+            String payload = StrokePayload.lockReport(clientLockId, tag, policy, now, ids).toString();
+            worker.execute(() -> {
+                QueuedStroke row = new QueuedStroke();
+                row.kind = QueuedStroke.KIND_LOCK;
+                row.clientStrokeId = clientLockId;
+                row.userId = userId;
+                row.payload = payload;
+                row.createdAtMs = now;
+                dao.insert(row);
+                UploadWorker.schedule(getApplication());
+            });
+        }
+        locked.setValue(true);
     }
 
     // ---------------------------------------------------------------- persistence
@@ -261,6 +292,10 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         if (sequences != null && matches != null && sequences.length == matches.length) {
             s.windowSequences = sequences;
             s.windowMatches = matches;
+            String[] ids = state.get(KEY_AUTH + "strokeIds");
+            if (ids != null && ids.length == sequences.length) {
+                s.windowStrokeIds = ids;
+            }
         }
         return AuthSession.restore(policy, s);
     }
@@ -274,6 +309,7 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         state.set(KEY_AUTH + "locked", s.locked);
         state.set(KEY_AUTH + "sequences", s.windowSequences);
         state.set(KEY_AUTH + "results", s.windowMatches);
+        state.set(KEY_AUTH + "strokeIds", s.windowStrokeIds);
     }
 
     private static int valueOr(Integer value, int fallback) {
