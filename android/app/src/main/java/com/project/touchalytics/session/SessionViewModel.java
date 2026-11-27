@@ -33,29 +33,33 @@ import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * Session control (SDD 5.1): the logged-in user, the mode, the counters and the stroke flow.
+ * Session control (SDD 5.1, 9.1): the logged-in user, the mode, the counters, the stroke flow
+ * and continuous authentication.
  *
  * <p>Everything that must survive rotation or process death (Req 4.4.5) is either in the
- * SavedStateHandle (user ID, session tag, sequence, previous stroke end, match counters, use
- * case) or in Room (queue, server count). Extraction and the queue insert run on one background
- * thread, so capture never waits (Req 9.5.2) and strokes enter the queue in capture order.
+ * SavedStateHandle (user ID, session tag, previous stroke end, use case, swiper label, the
+ * {@link AuthSession} snapshot) or in Room (queue, server count). Extraction and the queue insert
+ * run on one background thread, so capture never waits (Req 9.5.2, 8.4.1.2) and strokes enter
+ * the queue in capture order.
  */
 public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLayout.StrokeSink {
     private static final String TAG = "Session";
     public static final String KEY_USER_ID = "EXTRA_USER_ID";  // also the login intent extra
     private static final String KEY_SESSION_TAG = "sessionTag";
-    private static final String KEY_SEQUENCE = "clientSequence";
     private static final String KEY_PREVIOUS_END = "previousEndT";
-    private static final String KEY_MATCHES = "matches";
-    private static final String KEY_NON_MATCHES = "nonMatches";
     private static final String KEY_USE_CASE = "useCase";
+    private static final String KEY_SWIPER = "swiperLabel";
+    private static final String KEY_AUTH = "auth.";
 
     private final SavedStateHandle state;
     private final StrokeQueueDao dao;
+    private final AuthPolicyStore policies;
+    private final AuthSession auth;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final StrokeProcessor processor;
     private final MediatorLiveData<SessionStatus> status = new MediatorLiveData<>();
+    private final MutableLiveData<Boolean> locked = new MutableLiveData<>(false);
     private final MutableLiveData<String> rejected = new MutableLiveData<>();
     private final int userId;
 
@@ -69,17 +73,19 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         Integer id = state.get(KEY_USER_ID);
         this.userId = id == null ? -1 : id;
         this.dao = AppDatabase.get(app).queue();
+        this.policies = new AuthPolicyStore(app);
         if (state.get(KEY_SESSION_TAG) == null) {
             state.set(KEY_SESSION_TAG, UUID.randomUUID().toString());  // one per login (SDD 9.1)
         }
         Double previousEnd = state.get(KEY_PREVIOUS_END);
         this.processor = new StrokeProcessor(previousEnd == null ? OptionalDouble.empty() : OptionalDouble.of(previousEnd));
+        this.auth = restoreAuth();
+        auth.setEvaluation(swiperLabel() != null);
+        locked.setValue(auth.isLocked());
 
         status.addSource(dao.serverCount(userId), c -> { serverCount = c; publish(); });
         status.addSource(dao.pendingCount(userId), n -> { pending = n; publish(); });
         status.addSource(dao.failedCount(userId), n -> { failed = n; publish(); });
-        status.addSource(state.getLiveData(KEY_MATCHES, 0), n -> publish());
-        status.addSource(state.getLiveData(KEY_NON_MATCHES, 0), n -> publish());
 
         UploadWorker.schedule(app);  // resume anything queued before a restart
     }
@@ -90,6 +96,11 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
 
     public LiveData<SessionStatus> status() {
         return status;
+    }
+
+    /** True once the session is locked (Req 8.4.3). The screen must then leave the use case. */
+    public LiveData<Boolean> locked() {
+        return locked;
     }
 
     /** The reason of the latest dropped stroke, for a debug display. */
@@ -106,19 +117,56 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         state.set(KEY_USE_CASE, name);  // counters and window are untouched (Req 2.4.3.1)
     }
 
+    // ---------------------------------------------------------------- debug screen (SDD 9.1)
+
+    public AuthPolicy policy() {
+        return auth.policy();
+    }
+
+    /** Applies K and N now and keeps them for later sessions; no retraining (Req 8.4.4). */
+    public void setPolicy(AuthPolicy policy) {
+        policies.save(policy);
+        boolean lockedNow = auth.setPolicy(policy);
+        saveAuth();
+        publish();
+        if (lockedNow) {
+            locked.setValue(true);
+        }
+    }
+
+    /** Who is swiping, for evaluation sessions; empty or null ends evaluation. */
+    public String swiperLabel() {
+        String label = state.get(KEY_SWIPER);
+        return label == null || label.trim().isEmpty() ? null : label.trim();
+    }
+
+    public void setSwiperLabel(String label) {
+        String clean = label == null ? "" : label.trim();
+        if (clean.length() > 64) {
+            clean = clean.substring(0, 64);  // the contract's maximum
+        }
+        state.set(KEY_SWIPER, clean);
+        auth.setEvaluation(!clean.isEmpty());
+        saveAuth();
+        publish();
+    }
+
+    // ---------------------------------------------------------------- stroke flow
+
     private void publish() {
-        Integer matches = state.get(KEY_MATCHES);
-        Integer nonMatches = state.get(KEY_NON_MATCHES);
         status.setValue(new SessionStatus(
                 serverCount == null ? null : serverCount.count,
                 serverCount == null ? null : serverCount.required,
                 pending == null ? 0 : pending, failed == null ? 0 : failed,
-                matches == null ? 0 : matches, nonMatches == null ? 0 : nonMatches));
+                auth.matches(), auth.nonMatches(), auth.isLocked(), swiperLabel()));
     }
 
     /** Called by SwipeCapture on the UI thread for every finished stroke. */
     @Override
     public void onStroke(@NonNull CapturedStroke stroke) {
+        if (auth.isLocked()) {
+            return;  // capture stops once locked (Req 8.4.3.1)
+        }
         SessionStatus now = status.getValue();
         boolean verify = now != null && now.mode == SessionStatus.Mode.VERIFICATION;
         worker.execute(() -> handle(stroke, verify));
@@ -144,36 +192,92 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         UploadWorker.schedule(getApplication());
 
         if (verify) {
-            main.post(() -> authenticate(outcome));
+            main.post(() -> authenticate(outcome));  // posted in capture order, so sequences are too
         }
     }
 
-    /** Verification (Req 4.3.2): only a 200 counts; 400, 503 and network errors are "no result". */
+    /**
+     * Verification in the background of every use case (Req 8.4.1). Only a 200 is a result;
+     * 400, 503 and network errors add nothing to the window (Req 8.4.2.2).
+     */
     private void authenticate(StrokeProcessor.Outcome outcome) {
-        Integer seq = state.get(KEY_SEQUENCE);
-        long sequence = seq == null ? 0 : seq;
-        state.set(KEY_SEQUENCE, (int) sequence + 1);
+        if (auth.isLocked()) {
+            return;
+        }
+        AuthSession.Ticket ticket = auth.next();
+        saveAuth();
         String tag = state.get(KEY_SESSION_TAG);
         ApiClient.api().authenticate(userId, ApiModels.authenticationRequest(outcome.features,
-                outcome.clientStrokeId, tag, sequence)).enqueue(new Callback<ApiModels.AuthenticationResult>() {
-            @Override
-            public void onResponse(@NonNull Call<ApiModels.AuthenticationResult> call,
-                                   @NonNull Response<ApiModels.AuthenticationResult> response) {
-                ApiModels.AuthenticationResult body = response.body();
-                if (response.isSuccessful() && body != null) {
-                    String key = body.match ? KEY_MATCHES : KEY_NON_MATCHES;
-                    Integer n = state.get(key);
-                    state.set(key, (n == null ? 0 : n) + 1);
-                } else {
-                    Log.i(TAG, "no verification result: " + ApiModels.ApiError.describe(response.code(), response.errorBody()));
-                }
-            }
+                outcome.clientStrokeId, tag, ticket.sequence, swiperLabel()))
+                .enqueue(new Callback<ApiModels.AuthenticationResult>() {
+                    @Override
+                    public void onResponse(@NonNull Call<ApiModels.AuthenticationResult> call,
+                                           @NonNull Response<ApiModels.AuthenticationResult> response) {
+                        ApiModels.AuthenticationResult body = response.body();
+                        if (response.isSuccessful() && body != null) {
+                            record(ticket, body.match ? AuthSession.Result.MATCH : AuthSession.Result.MISMATCH);
+                        } else {
+                            Log.i(TAG, "no verification result: "
+                                    + ApiModels.ApiError.describe(response.code(), response.errorBody()));
+                            record(ticket, AuthSession.Result.NO_RESULT);
+                        }
+                    }
 
-            @Override
-            public void onFailure(@NonNull Call<ApiModels.AuthenticationResult> call, @NonNull Throwable t) {
-                Log.i(TAG, "no verification result: " + t.getMessage());
-            }
-        });
+                    @Override
+                    public void onFailure(@NonNull Call<ApiModels.AuthenticationResult> call, @NonNull Throwable t) {
+                        Log.i(TAG, "no verification result: " + t.getMessage());
+                        record(ticket, AuthSession.Result.NO_RESULT);
+                    }
+                });
+    }
+
+    private void record(AuthSession.Ticket ticket, AuthSession.Result result) {
+        boolean lockedNow = auth.onResult(ticket, result);
+        saveAuth();
+        publish();
+        if (lockedNow) {
+            Log.i(TAG, "session locked: " + auth.policy() + " mismatches");
+            locked.setValue(true);
+        }
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    private AuthSession restoreAuth() {
+        AuthPolicy policy = policies.load();
+        Long next = state.get(KEY_AUTH + "next");
+        if (next == null) {
+            return new AuthSession(policy);
+        }
+        AuthSession.Snapshot s = new AuthSession.Snapshot();
+        s.nextSequence = next;
+        s.epoch = valueOr(state.get(KEY_AUTH + "epoch"), 0);
+        s.matches = valueOr(state.get(KEY_AUTH + "matches"), 0);
+        s.nonMatches = valueOr(state.get(KEY_AUTH + "nonMatches"), 0);
+        Boolean wasLocked = state.get(KEY_AUTH + "locked");
+        s.locked = wasLocked != null && wasLocked;
+        long[] sequences = state.get(KEY_AUTH + "sequences");
+        boolean[] matches = state.get(KEY_AUTH + "results");
+        if (sequences != null && matches != null && sequences.length == matches.length) {
+            s.windowSequences = sequences;
+            s.windowMatches = matches;
+        }
+        return AuthSession.restore(policy, s);
+    }
+
+    private void saveAuth() {
+        AuthSession.Snapshot s = auth.snapshot();
+        state.set(KEY_AUTH + "next", s.nextSequence);
+        state.set(KEY_AUTH + "epoch", s.epoch);
+        state.set(KEY_AUTH + "matches", s.matches);
+        state.set(KEY_AUTH + "nonMatches", s.nonMatches);
+        state.set(KEY_AUTH + "locked", s.locked);
+        state.set(KEY_AUTH + "sequences", s.windowSequences);
+        state.set(KEY_AUTH + "results", s.windowMatches);
+    }
+
+    private static int valueOr(Integer value, int fallback) {
+        return value == null ? fallback : value;
     }
 
     @Override

@@ -73,11 +73,20 @@ public final class ApiModels {
     /** POST /authenticate/{userId} body: the features plus the replay fields (SDD 9.1). */
     public static JsonObject authenticationRequest(JsonObject features, String clientStrokeId,
                                                    String sessionTag, long clientSequence) {
+        return authenticationRequest(features, clientStrokeId, sessionTag, clientSequence, null);
+    }
+
+    /** @param swiperLabel who is swiping, in evaluation sessions only; null omits it */
+    public static JsonObject authenticationRequest(JsonObject features, String clientStrokeId,
+                                                   String sessionTag, long clientSequence, String swiperLabel) {
         JsonObject body = new JsonObject();
         body.add("features", features);
         body.addProperty("clientStrokeId", clientStrokeId);
         body.addProperty("sessionTag", sessionTag);
         body.addProperty("clientSequence", clientSequence);
+        if (swiperLabel != null && !swiperLabel.isEmpty()) {
+            body.addProperty("swiperLabel", swiperLabel);
+        }
         return body;
     }
 }

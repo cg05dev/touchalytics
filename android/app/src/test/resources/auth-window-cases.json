@@ -1,0 +1,17 @@
+{
+  "comment": "Sliding-window lock cases (Req 8.4.2-8.4.3, TC-CA-01, TC-CA-06a). Results are fed in order with sequence = position (1-based). lockAt is the position of the result that locks, or null. windowAt gives the window, oldest first, after that many results. Expected values are worked by hand; both AuthWindowTest (Java) and tests/test_replay.py (Python) must agree with them.",
+  "cases": [
+    {"name": "TC-CA-01a all matches", "k": 5, "n": 8, "results": "MMMMMMMM", "lockAt": null, "windowAt": {"8": "MMMMMMMM"}},
+    {"name": "TC-CA-01b two early mismatches", "k": 5, "n": 8, "results": "XXMMMMMM", "lockAt": null, "windowAt": {"8": "XXMMMMMM"}},
+    {"name": "TC-CA-01c five mismatches at the end", "k": 5, "n": 8, "results": "MMMXXXXX", "lockAt": 8, "windowAt": {"7": "MMMXXXX", "8": "MMMXXXXX"}},
+    {"name": "TC-CA-01d alternating", "k": 5, "n": 8, "results": "XMXMXMXMX", "lockAt": null, "windowAt": {"9": "MXMXMXMX"}},
+    {"name": "TC-CA-01e early mismatches leave the window", "k": 5, "n": 8, "results": "XXXXMMMMMXXXXX", "lockAt": 14, "windowAt": {"10": "XXMMMMMX", "13": "MMMMXXXX", "14": "MMMXXXXX"}},
+    {"name": "TC-CA-06a handoff at 9, default policy", "k": 5, "n": 8, "results": "MMMMMMMMXXXXXXXXXX", "lockAt": 13, "windowAt": {"13": "MMMXXXXX"}},
+    {"name": "TC-CA-06a handoff at 9, 3 of 5", "k": 3, "n": 5, "results": "MMMMMMMMXXXXXXXXXX", "lockAt": 11, "windowAt": {"11": "MMXXX"}},
+    {"name": "TC-CA-06a handoff at 9, 7 of 10", "k": 7, "n": 10, "results": "MMMMMMMMXXXXXXXXXX", "lockAt": 15, "windowAt": {"15": "MMMXXXXXXX"}},
+    {"name": "results after the lock are ignored", "k": 5, "n": 8, "results": "XXXXXMMMXX", "lockAt": 5, "windowAt": {"5": "XXXXX", "10": "XXXXX"}},
+    {"name": "one occasional match does not reset the count", "k": 5, "n": 8, "results": "XXMXXX", "lockAt": 6, "windowAt": {"6": "XXMXXX"}},
+    {"name": "smallest policy", "k": 1, "n": 1, "results": "MMX", "lockAt": 3, "windowAt": {"2": "M", "3": "X"}},
+    {"name": "4 of 8 stays open", "k": 5, "n": 8, "results": "XXXXMMMMMMMM", "lockAt": null, "windowAt": {"8": "XXXXMMMM", "12": "MMMMMMMM"}}
+  ]
+}

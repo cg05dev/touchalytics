@@ -11,5 +11,15 @@
     <string name="login">Login</string>
     <string name="user_title">User %1$d</string>
     <string name="use_case_selector">Swipe activity</string>
+    <string name="locked_title">Session locked</string>
+    <string name="locked_message">Your recent swipes did not match user %1$d, so this session was locked to protect it.\n\nLog in again to continue.</string>
+    <string name="log_in_again">Log in again</string>
+    <string name="debug_title">Session settings</string>
+    <string name="debug_policy_help">Lock when K of the last N results do not match.</string>
+    <string name="debug_k">K (default 5)</string>
+    <string name="debug_n">N (default 8)</string>
+    <string name="debug_swiper_help">Evaluation: who is swiping now. Change it at each handoff. While set, the session records results but does not lock. Leave empty for normal use.</string>
+    <string name="debug_swiper">Swiper label</string>
+    <string name="debug_apply">Apply</string>
     <string name="pair_caption">Pair %1$d of %2$d · find the difference, then swipe</string>
 </resources>

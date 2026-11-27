@@ -31,4 +31,19 @@ public class SessionStatusTest {
         assertEquals(SessionStatus.Mode.UNKNOWN, s.mode);
         assertEquals("Connecting… · Pending 4", s.text());
     }
+
+    @Test
+    public void aLockedSessionSaysSoWhateverTheCount() {
+        SessionStatus s = new SessionStatus(80, 50, 3, 0, 9, 5, true, null);
+        assertEquals(SessionStatus.Mode.LOCKED, s.mode);
+        assertEquals("Locked · log in again", s.text());
+    }
+
+    @Test
+    public void evaluationSessionsAreMarked() {
+        assertEquals("Verification · Match 1 · No match 0 · Pending 0 · Eval: alice",
+                new SessionStatus(50, 50, 0, 0, 1, 0, false, "alice").text());
+        assertEquals("a blank label is not evaluation", "Enrollment 1/50 · Pending 0",
+                new SessionStatus(1, 50, 0, 0, 0, 0, false, "").text());
+    }
 }

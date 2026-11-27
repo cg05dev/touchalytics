@@ -33,6 +33,11 @@
             android:exported="false"
             android:parentActivityName=".LoginActivity"
             android:theme="@style/Theme.TouchalyticsApp"/>
+        <activity
+            android:name=".LockedActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.TouchalyticsApp"/>
     </application>
 
 </manifest>

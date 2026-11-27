@@ -84,6 +84,16 @@ INSERT_MODEL_VERSION = text(
     ":false_reject_rate, :baseline_accuracy, :baseline_false_accept_rate, "
     ":baseline_false_reject_rate, :report, :model_path)"
 )
+SELECT_CURRENT_METRICS = text(
+    "SELECT version_id, trained_at, algorithm, user_count, accuracy, false_accept_rate, "
+    "false_reject_rate, baseline_accuracy, baseline_false_accept_rate, baseline_false_reject_rate "
+    "FROM model_versions WHERE status = 'current'"
+)
+LIST_AUTH_EVENTS = text(
+    "SELECT event_id, claimed_user_id, session_tag, client_sequence, swiper_label, matched "
+    "FROM auth_events WHERE session_tag IS NOT NULL "
+    "ORDER BY session_tag, client_sequence, event_id"
+)
 INSERT_AUTH_EVENT = text(
     "INSERT INTO auth_events (claimed_user_id, model_version_id, matched, client_stroke_id, "
     "session_tag, client_sequence, swiper_label) VALUES (:claimed_user_id, :model_version_id, "
@@ -218,3 +228,15 @@ def insert_model_version(conn: Connection, version: dict, make_current: bool) ->
 
 def insert_auth_event(conn: Connection, event: dict) -> None:
     conn.execute(INSERT_AUTH_EVENT, event)
+
+
+# ---------------------------------------------------------------- lock-policy replay
+
+def current_metrics(conn: Connection) -> Optional[dict]:
+    row = conn.execute(SELECT_CURRENT_METRICS).first()
+    return None if row is None else dict(row._mapping)
+
+
+def list_auth_events(conn: Connection) -> list[dict]:
+    """Every logged authentication result that belongs to a session, in session and capture order."""
+    return [dict(r._mapping) for r in conn.execute(LIST_AUTH_EVENTS)]
