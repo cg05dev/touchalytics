@@ -199,7 +199,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Implemented
     requirements: ["3.4.1", "3.4.1.1", "3.4.1.3.1", "3.4.1.3.2", "3.4.1.3.3", "3.4.1.3.4", "3.4.1.3.5",
                    "3.4.1.3.6", "3.4.1.3.7", "3.4.1.3.8", "3.4.1.3.9", "3.4.1.3.10", "3.4.1.3.11",
                    "3.4.1.3.12", "3.4.1.3.13", "3.4.1.3.14", "3.4.1.3.15", "3.4.1.3.16", "3.4.1.3.17",
@@ -261,7 +261,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Implemented
     requirements: ["3.4.1.3.5", "3.4.1.3.9", "3.4.1.3.23", "3.4.1.3.27", "3.4.1.3.28", "3.4.1.3.30", "3.4.2"]
     dependency: TC-FX-01.
     input: "(a) a straight line of 6 points stepping (3, 4); (b) 5 points straddling the negative x-axis, with segment angles near +π and −π; (c) constant pressure 1.0, as on the emulator; (d) the first stroke after login; (e) the F1 stroke with rotation 1."
@@ -281,7 +281,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Partially implemented
     requirements: ["3.4.4", "10.1", "10.2"]
     dependency: "TC-FX-01, TC-UC-03."
     input: "F1's raw points delivered three times through `StrokeSink`, tagged news, image-comparison, and swipe-game, with the same previous-stroke time."
@@ -298,7 +298,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Implemented
     requirements: ["3.4.1", "3.4.1.1"]
     dependency: "`tests/reference_features.py`, which is already tested against the definitions document."
     input: "1,000 random strokes (4–200 points, seed 42) with expected vectors written to a JSON fixture by `tests/reference_features.py`."
@@ -317,7 +317,7 @@ cases:
     level: Unit
     method: Automated
     environment: E1
-    status: Planned
+    status: Partially implemented
     requirements: ["4.4.1"]
     dependency: None.
     input: "Empty, spaces only, `0`, `-3`, `abc`, `12a`, `1.5`, `2147483648`; control `12`."
@@ -632,7 +632,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["6.4.1.1", "6.4.2", "6.4.2.1"]
     dependency: TC-DB-01.
     input: |-
@@ -650,7 +650,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["6.4.1", "6.4.1.2", "4.4.4.2", "5.4.4"]
     dependency: TC-API-01.
     input: "F2 for registered user 12; the same F2 again; F2 for unregistered user 999."
@@ -668,7 +668,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Partially implemented
     requirements: ["6.4.2", "6.4.2.1", "3.4.5", "2.4.4.1"]
     dependency: TC-API-02.
     input: |-
@@ -687,7 +687,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["6.4.1.3", "2.4.4.2"]
     dependency: TC-API-02.
     input: "User 12 with 3 news, 2 image-comparison, and 1 swipe-game Phase 2 strokes, plus 2 legacy rows. User 13 with 5 strokes."
@@ -706,7 +706,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["6.4.1.4", "4.4.3", "10.3"]
     dependency: TC-API-02.
     input: "User 12 with 47 Phase 2 strokes and 30 legacy rows; user 77 registered with no strokes; user 999 absent."
@@ -722,7 +722,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Partially implemented
     requirements: ["6.4.1.5", "5.4.4"]
     dependency: TC-API-02.
     input: "Stroke S from TC-API-02 with recomputed features (`startX` + 1) and 5 points; absent stroke 987654321; a legacy stroke; S with a different `clientStrokeId`."
@@ -739,7 +739,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["6.4.1.6", "6.4.2.2", "3.4.5", "10.2"]
     dependency: "TC-ML-04 (a current model trained on F3)."
     input: "A held-out stroke of user 3, claimed as 3 and as 4; user 40 (40 strokes); user 999; F2 features without `phoneOrientation`."
@@ -777,7 +777,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2 + E5
-    status: Planned
+    status: Implemented
     requirements: ["6.4.3", "9.3.3", "6.4.2"]
     dependency: TC-API-01.
     input: "F7, sent as path IDs, as a feature value, as `useCase`, and as `userId`."
@@ -816,7 +816,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.1", "7.4.2", "7.4.3", "7.4.3.1", "5.4.6.2", "10.6"]
     dependency: "TC-DB-01, TC-DB-06."
     input: "F3: users 1–10 with 60 strokes each, user 40 with 40, user 41 with legacy rows only, and user 42 with 50 legacy rows and 55 Phase 2 strokes."
@@ -835,7 +835,7 @@ cases:
     level: Unit
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.4", "7.4.5", "7.4.5.1"]
     dependency: TC-ML-01.
     input: "(a) F3 trained twice with seed 42. (b) A hand-built test set: U = 3 users, N = 10 test strokes, E = 2 misclassified."
@@ -853,7 +853,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.5.2", "7.4.5.3", "2.4.4.2", "9.8.1"]
     dependency: TC-ML-02.
     input: "F3, whose strokes span all three use cases."
@@ -871,7 +871,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.4", "7.4.7", "5.4.2.4"]
     dependency: TC-ML-03.
     input: "F3, with `model_versions` empty."
@@ -890,7 +890,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.6"]
     dependency: TC-ML-04.
     input: "The current model from TC-ML-04, and 200 authenticate calls for enrolled users."
@@ -907,7 +907,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2
-    status: Planned
+    status: Implemented
     requirements: ["7.4.6.1", "7.4.6.2", "10.3"]
     dependency: TC-ML-04.
     input: "A current model without user 13. User 13 then gets 50 strokes. User 14 is registered with 49. Five concurrent first calls are made for user 13."
@@ -926,7 +926,7 @@ cases:
     level: Integration
     method: Automated
     environment: E2 + E1
-    status: Planned
+    status: Implemented
     requirements: ["7.4.6.2", "8.4.2.2"]
     dependency: TC-ML-01.
     input: "(a) A database whose only enrolled user is 12, with 60 strokes. (b) A database whose only user has 30 strokes."

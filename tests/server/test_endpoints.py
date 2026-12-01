@@ -1,4 +1,4 @@
-"""Endpoint tests against MySQL 8.4 (TC-API-01..10, TC-DB-04, TC-DB-05, TC-SC-02).
+"""Endpoint tests against MySQL 8.4 (TC-API-01..07, TC-API-09, TC-API-10, TC-DB-04; exact inputs: test_spec_cases.py).
 
 Every response, success or error, is also checked against the schema api/openapi.yaml declares
 for that path, method and status, so the service cannot drift from the contract.
@@ -62,7 +62,7 @@ def test_concurrent_registration_creates_one_user(app, sql):
     assert count_rows(sql, "users") == 1
 
 
-# ---------------------------------------------------------------- TC-API-02 / TC-SC-02: count
+# ---------------------------------------------------------------- TC-API-05: count
 
 def test_count_unknown_user_is_404(client):
     assert_error(client.get("/users/999/count"), "/users/{userId}/count", "get", 404, "NOT_FOUND")
@@ -78,7 +78,7 @@ def test_count_includes_only_phase2_strokes(client, sql):
 
 
 def test_count_reaches_enrollment_threshold(client):
-    """TC-SC-02: the count the app switches modes on reaches `required` at stroke 50."""
+    """TC-API-05: the count the app switches modes on reaches `required` at stroke 50."""
     register(client, 5)
     add_strokes(client, 5, ENROLL_MIN - 1)
     assert client.get("/users/5/count").get_json()["count"] == ENROLL_MIN - 1
@@ -87,7 +87,7 @@ def test_count_reaches_enrollment_threshold(client):
     assert body["count"] == body["required"] == ENROLL_MIN
 
 
-# ---------------------------------------------------------------- TC-API-03 / TC-DB-04: insert
+# ---------------------------------------------------------------- TC-API-02, TC-API-03: insert
 
 def test_insert_stores_stroke_and_points(client, sql):
     register(client, 12)
@@ -186,7 +186,7 @@ def test_maximum_point_count_is_stored(client, sql):
     assert count_rows(sql, "touch_points") == 10_000
 
 
-# ---------------------------------------------------------------- TC-API-04 / TC-DB-05: idempotency
+# ---------------------------------------------------------------- TC-API-02: idempotency
 
 def test_resending_a_stroke_returns_the_existing_id(client, sql):
     register(client, 12)
@@ -232,7 +232,7 @@ def test_client_id_of_another_user_is_rejected(client, sql):
     assert query(sql, "SELECT user_id FROM strokes") == [(12,)]
 
 
-# ---------------------------------------------------------------- TC-API-05: list strokes
+# ---------------------------------------------------------------- TC-API-04: list strokes
 
 def test_list_filters_and_orders(client, sql):
     register(client, 12)
@@ -339,7 +339,7 @@ def test_invalid_update_changes_nothing(client, sql):
     assert count_rows(sql, "touch_points") == 4
 
 
-# ---------------------------------------------------------------- TC-API-07: rollback on failure
+# ---------------------------------------------------------------- TC-DB-04: rollback on failure
 
 def test_failure_mid_insert_rolls_back_the_whole_stroke(client, sql, monkeypatch):
     """A failure after the stroke row is written must leave no stroke and no points (Req 5.4.4)."""
@@ -413,7 +413,7 @@ def test_injection_in_query_string_is_rejected(client):
     assert_error(r, "/users/{userId}/strokes", "get", 400, "VALIDATION_ERROR", "useCase")
 
 
-# ---------------------------------------------------------------- authentication basics (model tests: test_trainer.py)
+# ---------------------------------------------------------------- TC-API-07: authentication basics (model tests: test_trainer.py)
 
 def test_authenticate_unknown_user_is_404(client):
     r = client.post("/authenticate/404", json={"features": EXAMPLE_FEATURES})

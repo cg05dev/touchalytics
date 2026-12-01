@@ -1,6 +1,6 @@
 package com.project.touchalytics.session;
 
-/** The device-side user ID check (Req 4.2.1): empty, zero, negative and non-numeric IDs never reach the network. */
+/** The device-side user ID check (Req 4.4.1): empty, zero, negative and non-numeric IDs never reach the network. */
 public final class UserIdInput {
     /** The parsed ID, or 0 with {@link #error} set. */
     public final int userId;

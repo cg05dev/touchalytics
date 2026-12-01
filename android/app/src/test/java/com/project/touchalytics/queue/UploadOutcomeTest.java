@@ -7,7 +7,7 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
-/** The queue removes a stroke only once the service has stored it (Req 4.4.4.2, TC-DL-04). */
+/** The queue removes a stroke only once the service has stored it (Req 4.4.4.2, TC-SC-06). */
 public class UploadOutcomeTest {
     @Test
     public void createdAndAlreadyStoredBothDeleteTheRow() {

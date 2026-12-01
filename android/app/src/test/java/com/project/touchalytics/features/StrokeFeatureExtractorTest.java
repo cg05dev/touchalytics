@@ -197,6 +197,12 @@ public class StrokeFeatureExtractorTest {
     }
 
     @Test
+    public void phoneOrientationIsTheRotation() {  // (e): F1 with rotation 1
+        FeatureVector f = accepted(StrokeFeatureExtractor.extract(workedExample(), OptionalDouble.of(600), 1));
+        assertEquals(1.0, f.get(PHONE_ORIENTATION), 0.0);
+    }
+
+    @Test
     public void percentileInterpolatesLinearlyAndDoesNotModifyItsInput() {
         double[] v = {4, 1, 3, 2};
         assertEquals(1.6, StrokeFeatureExtractor.percentile(v, 20), 1e-12);
@@ -206,7 +212,7 @@ public class StrokeFeatureExtractorTest {
         assertArrayEquals(new double[]{4, 1, 3, 2}, v, 0.0);
     }
 
-    // ---------------------------------------------------------------- TC-FX-05: one extractor for all use cases
+    // ---------------------------------------------------------------- TC-FX-05: one extractor for all use cases (see StrokeProcessorTest)
 
     @Test
     public void extractionIsDeterministicAndIndependentOfCaller() {
@@ -264,7 +270,7 @@ public class StrokeFeatureExtractorTest {
             }
             checked++;
         }
-        assertEquals(200, checked);
+        assertEquals(1000, checked);
         assertTrue("fixture should include rejected strokes", rejected > 0);
     }
 

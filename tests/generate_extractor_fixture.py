@@ -4,7 +4,7 @@
 
 Generates strokes with a fixed seed, runs them through tests/reference_features.py, and writes
 android/app/src/test/resources/extractor-reference.json. StrokeFeatureExtractorTest replays every
-stroke and must agree on every value (or on the rejection). tests/test_extractor_fixture.py fails
+stroke and must agree on every value (or on the rejection). tests/test_android_extractor.py fails
 if the committed file is out of date with the reference.
 """
 from __future__ import annotations
@@ -21,12 +21,14 @@ from reference_features import Point, Rejected, extract  # noqa: E402
 
 OUT = ROOT / "android" / "app" / "src" / "test" / "resources" / "extractor-reference.json"
 SEED = 42
-STROKES = 200
+STROKES = 1000
+MIN_POINTS, MAX_POINTS = 4, 200
 
 
 def swipe(rng: random.Random) -> list[list[float]]:
     """A plausible finger swipe: a curved path, uneven sampling, noisy pressure and size."""
-    n = rng.randint(4, 60)
+    # Log-uniform: short strokes are the common and the delicate case, and it keeps the file small.
+    n = round(math.exp(rng.uniform(math.log(MIN_POINTS), math.log(MAX_POINTS))))
     x0, y0 = rng.uniform(0, 1080), rng.uniform(0, 2340)
     heading = rng.uniform(-math.pi, math.pi)
     curve = rng.uniform(-0.08, 0.08)
