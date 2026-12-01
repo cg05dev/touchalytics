@@ -157,6 +157,7 @@
     "deviceModel": "Pixel 8",
     "sessionTag": "0b6e2f9a-1c3d-4e5f-8a7b-6c5d4e3f2a1b",
     "swiperLabel": "amy",
+    "captureMode": "verification",
     "features": {
       "startX": 540.0,
       "startY": 1500.0,
@@ -269,9 +270,6 @@
     "sessionTag": "0b6e2f9a-1c3d-4e5f-8a7b-6c5d4e3f2a1b",
     "k": 5,
     "n": 8,
-    "lockedAt": 1764201600000,
-    "clientStrokeIds": [
-      "3f2b8c1e-5d4a-4e6b-9c7d-1a2b3c4d5e6f"
-    ]
+    "lockedAt": 1764201600000
   }
 }

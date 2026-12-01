@@ -24,7 +24,6 @@ import com.project.touchalytics.queue.ServerCount;
 import com.project.touchalytics.queue.StrokeQueueDao;
 import com.project.touchalytics.queue.UploadWorker;
 
-import java.util.List;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -178,8 +177,9 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
 
     private void handle(CapturedStroke stroke, boolean verify, String tag, String swiper) {
         String clientStrokeId = UUID.randomUUID().toString();
-        // The session and label let the service keep another swiper's strokes out of training (D13).
-        StrokeProcessor.Outcome outcome = processor.process(stroke, clientStrokeId, Build.MODEL, tag, swiper);
+        // These let the service keep another swiper's or a locked session's strokes out of training (D13).
+        StrokeProcessor.Outcome outcome = processor.process(stroke, clientStrokeId, Build.MODEL, tag, swiper,
+                verify ? StrokePayload.VERIFICATION : StrokePayload.ENROLLMENT);
         if (!outcome.accepted) {
             Log.d(TAG, "stroke dropped: " + outcome.rejectionReason);  // taps and short touches
             rejected.postValue(outcome.rejectionReason);
@@ -209,7 +209,7 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         if (auth.isLocked()) {
             return;
         }
-        AuthSession.Ticket ticket = auth.next(outcome.clientStrokeId);
+        AuthSession.Ticket ticket = auth.next();
         saveAuth();
         String tag = state.get(KEY_SESSION_TAG);
         ApiClient.api().authenticate(userId, ApiModels.authenticationRequest(outcome.features,
@@ -247,17 +247,16 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
     }
 
     /**
-     * Queue the lock report behind the strokes it names (D13), then leave the use case. Every
-     * stroke in the window was queued before its /authenticate call, so it is ahead in the queue.
+     * Queue the lock report (D13), then leave the use case. Every stroke captured before the lock
+     * was handed to {@link #worker} first, so it is ahead of the report in the queue.
      */
     private void onLocked() {
-        List<String> ids = auth.windowStrokeIds();
         AuthPolicy policy = auth.policy();
         String tag = state.get(KEY_SESSION_TAG);
         long now = System.currentTimeMillis();
-        if (!ids.isEmpty() && tag != null) {
+        if (tag != null) {
             String clientLockId = UUID.randomUUID().toString();
-            String payload = StrokePayload.lockReport(clientLockId, tag, policy, now, ids).toString();
+            String payload = StrokePayload.lockReport(clientLockId, tag, policy, now).toString();
             worker.execute(() -> {
                 QueuedStroke row = new QueuedStroke();
                 row.kind = QueuedStroke.KIND_LOCK;
@@ -292,10 +291,6 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         if (sequences != null && matches != null && sequences.length == matches.length) {
             s.windowSequences = sequences;
             s.windowMatches = matches;
-            String[] ids = state.get(KEY_AUTH + "strokeIds");
-            if (ids != null && ids.length == sequences.length) {
-                s.windowStrokeIds = ids;
-            }
         }
         return AuthSession.restore(policy, s);
     }
@@ -309,7 +304,6 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
         state.set(KEY_AUTH + "locked", s.locked);
         state.set(KEY_AUTH + "sequences", s.windowSequences);
         state.set(KEY_AUTH + "results", s.windowMatches);
-        state.set(KEY_AUTH + "strokeIds", s.windowStrokeIds);
     }
 
     private static int valueOr(Integer value, int fallback) {

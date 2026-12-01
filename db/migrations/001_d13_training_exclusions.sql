@@ -23,9 +23,10 @@ CREATE TABLE session_locks (
 ALTER TABLE strokes
     ADD COLUMN session_tag     VARCHAR(64) NULL COMMENT 'Login session the stroke was captured in (D13)' AFTER is_legacy,
     ADD COLUMN swiper_label    VARCHAR(64) NULL COMMENT 'Evaluation sessions only (D13)' AFTER session_tag,
-    ADD COLUMN excluded_reason ENUM('other-swiper', 'locked-window') NULL
-                               COMMENT 'Set: kept for the record, not used for training or the count (D13)' AFTER swiper_label,
-    ADD COLUMN lock_id         BIGINT UNSIGNED NULL COMMENT 'The lock whose window held this stroke (D13)' AFTER excluded_reason,
-    ADD KEY idx_strokes_session (user_id, session_tag, started_at),
+    ADD COLUMN capture_mode    ENUM('enrollment', 'verification') NULL COMMENT 'The app''s mode at capture (D13)' AFTER swiper_label,
+    ADD COLUMN excluded_reason ENUM('other-swiper', 'locked-session') NULL
+                               COMMENT 'Set: kept for the record, not used for training or the count (D13)' AFTER capture_mode,
+    ADD COLUMN lock_id         BIGINT UNSIGNED NULL COMMENT 'The lock of the session this stroke was verified in (D13)' AFTER excluded_reason,
+    ADD KEY idx_strokes_session (user_id, session_tag),
     ADD CONSTRAINT fk_strokes_lock FOREIGN KEY (lock_id)
         REFERENCES session_locks (lock_id) ON DELETE SET NULL;

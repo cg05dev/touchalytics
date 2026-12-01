@@ -98,7 +98,7 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
             legacy += 1
             legacy_users.add(m["user_id"])
             continue
-        if m["excluded_reason"] is not None:  # another swiper, or a locked window (D13)
+        if m["excluded_reason"] is not None:  # another swiper, or a locked session (D13)
             excluded_strokes[m["excluded_reason"]] += 1
             continue
         values = [m[c] for c in FEATURE_COLUMNS]
@@ -126,7 +126,7 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
         excluded_users=excluded,
         excluded_rows={"legacy": legacy, "incomplete": incomplete,
                        "otherSwiper": excluded_strokes["other-swiper"],
-                       "lockedWindow": excluded_strokes["locked-window"]},
+                       "lockedSession": excluded_strokes["locked-session"]},
     )
 
 

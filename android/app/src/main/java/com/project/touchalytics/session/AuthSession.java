@@ -1,10 +1,5 @@
 package com.project.touchalytics.session;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.TreeMap;
-
 /**
  * Continuous authentication for one login session (Req 8.4, SDD 9.1). Pure Java.
  *
@@ -21,16 +16,14 @@ public final class AuthSession {
 
     public enum Result { MATCH, MISMATCH, NO_RESULT }
 
-    /** Identifies one /authenticate call and the stroke it checks. */
+    /** Identifies one /authenticate call. */
     public static final class Ticket {
         public final int epoch;
         public final long sequence;
-        public final String clientStrokeId;
 
-        Ticket(int epoch, long sequence, String clientStrokeId) {
+        Ticket(int epoch, long sequence) {
             this.epoch = epoch;
             this.sequence = sequence;
-            this.clientStrokeId = clientStrokeId;
         }
     }
 
@@ -43,12 +36,9 @@ public final class AuthSession {
         public boolean locked;
         public long[] windowSequences = new long[0];
         public boolean[] windowMatches = new boolean[0];
-        /** Parallel to windowSequences; null entries for results without a stroke ID. */
-        public String[] windowStrokeIds = new String[0];
     }
 
     private AuthWindow window;
-    private final TreeMap<Long, String> strokeIds = new TreeMap<>();  // window sequence -> clientStrokeId
     private int epoch;
     private long nextSequence;
     private int matches;
@@ -66,12 +56,6 @@ public final class AuthSession {
         session.nextSequence = s.nextSequence;
         session.matches = s.matches;
         session.nonMatches = s.nonMatches;
-        for (int i = 0; i < s.windowSequences.length && i < s.windowStrokeIds.length; i++) {
-            if (s.windowStrokeIds[i] != null) {
-                session.strokeIds.put(s.windowSequences[i], s.windowStrokeIds[i]);
-            }
-        }
-        session.pruneIds();
         return session;
     }
 
@@ -84,21 +68,12 @@ public final class AuthSession {
         s.locked = window.isLocked();
         s.windowSequences = window.sequences();
         s.windowMatches = window.matches();
-        s.windowStrokeIds = new String[s.windowSequences.length];
-        for (int i = 0; i < s.windowSequences.length; i++) {
-            s.windowStrokeIds[i] = strokeIds.get(s.windowSequences[i]);
-        }
         return s;
     }
 
     /** The next verification stroke's ticket, in capture order. */
     public synchronized Ticket next() {
-        return next(null);
-    }
-
-    /** @param clientStrokeId the uploaded stroke this result is about, reported if the window locks (D13) */
-    public synchronized Ticket next(String clientStrokeId) {
-        return new Ticket(epoch, nextSequence++, clientStrokeId);
+        return new Ticket(epoch, nextSequence++);
     }
 
     /** @return true only for the result that locks the session */
@@ -115,29 +90,7 @@ public final class AuthSession {
         if (evaluation) {
             return false;
         }
-        if (ticket.clientStrokeId != null) {
-            strokeIds.put(ticket.sequence, ticket.clientStrokeId);
-        }
-        boolean lockedNow = window.add(ticket.sequence, match);
-        pruneIds();
-        return lockedIf(lockedNow);
-    }
-
-    /** The strokes whose results are in the window, oldest first: the ones a lock excludes (D13). */
-    public synchronized List<String> windowStrokeIds() {
-        List<String> ids = new ArrayList<>();
-        for (long seq : window.sequences()) {
-            String id = strokeIds.get(seq);
-            if (id != null) {
-                ids.add(id);
-            }
-        }
-        return ids;
-    }
-
-    private void pruneIds() {
-        long[] kept = window.sequences();
-        strokeIds.keySet().removeIf(seq -> Arrays.binarySearch(kept, seq) < 0);
+        return lockedIf(window.add(ticket.sequence, match));
     }
 
     /** New K and N, applied at once (Req 8.4.4). @return true if the session locks now */
@@ -147,19 +100,15 @@ public final class AuthSession {
         }
         if (evaluation) {
             window = new AuthWindow(policy);  // unused while evaluating; never locks
-            strokeIds.clear();
             return false;
         }
-        boolean lockedNow = window.setPolicy(policy);
-        pruneIds();
-        return lockedIf(lockedNow);
+        return lockedIf(window.setPolicy(policy));
     }
 
     /** Evaluation sessions record results but never lock. Turning it off starts a fresh window. */
     public synchronized void setEvaluation(boolean evaluation) {
         if (this.evaluation && !evaluation && !window.isLocked()) {
             window = new AuthWindow(window.policy());
-            strokeIds.clear();
         }
         this.evaluation = evaluation;
     }

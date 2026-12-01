@@ -31,7 +31,7 @@ public interface TouchalyticsApi {
     @POST("users/{userId}/strokes")
     Call<ResponseBody> insertStroke(@Path("userId") int userId, @Body RequestBody strokeInput);
 
-    /** A session lock: the strokes in its window are kept but not trained on (D13). */
+    /** A session lock: its verification strokes are kept but not trained on (D13). */
     @POST("users/{userId}/locks")
     Call<ResponseBody> reportLock(@Path("userId") int userId, @Body RequestBody lockReport);
 

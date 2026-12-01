@@ -52,15 +52,16 @@ def test_session_stroke_input_matches_the_schema_and_is_accepted():
     body = golden()["sessionStrokeInput"]
     validate("StrokeInput", body)
     parsed = schemas.parse_body(schemas.StrokeInput, json.dumps(body).encode())
-    assert (parsed.sessionTag, parsed.swiperLabel) == (golden()["authenticationRequest"]["sessionTag"], "amy")
+    assert (parsed.sessionTag, parsed.swiperLabel, parsed.captureMode) == (
+        golden()["authenticationRequest"]["sessionTag"], "amy", "verification")
 
 
 def test_lock_report_matches_the_schema_and_is_accepted():
-    """D13: the lock report the app queues names strokes by the IDs it uploaded them with."""
+    """D13: the lock report the app queues names the session its strokes were uploaded with."""
     body = golden()["lockReport"]
     validate("LockReport", body)
     schemas.parse_body(schemas.LockReport, json.dumps(body).encode())
-    assert body["clientStrokeIds"] == [golden()["strokeInput"]["clientStrokeId"]]
+    assert body["sessionTag"] == golden()["sessionStrokeInput"]["sessionTag"]
 
 
 def test_the_service_accepts_the_authentication_request():

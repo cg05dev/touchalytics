@@ -179,40 +179,53 @@ by the team; **Superseded** entries are kept for the record and name their repla
     user) and TC-ML-07 (a single enrolled user is served).
 
 
-### D13. Strokes from another swiper or a locked window are kept but not trained on — Proposed
+### D13. Strokes from another swiper or a locked session are kept but not trained on — Proposed
 
-- **Proposed:** 2026-11-27, after Section 8 (PR #10). Needs the team's agreement.
-- **Context:** every stroke is uploaded under the logged-in user. Two kinds are not that user's:
+- **Proposed:** 2026-11-27, after Section 8 (PR #10). Revised 2026-12-01, before merging: a lock
+  now excludes the session's verification strokes instead of only the window's. Needs the team's
+  agreement.
+- **Context:** every stroke is uploaded under the logged-in user. Two kinds may not be that user's:
   (1) in an evaluation session (SDD 9.1) the phone is handed to another person, whose strokes
-  carry a different swiper label; (2) in normal use, the strokes that lock a session are likely
+  carry a different swiper label; (2) in normal use, strokes in a session that locks are likely
   an impostor's. Before this decision both were counted toward enrollment and used by the next
   retrain, so the model learned the impostor as the owner. Evaluation sessions would have
   spoiled the very data recorded to measure FAR.
 - **Decision:**
   - **Strokes carry their session.** `StrokeInput` gains optional `sessionTag` (the same tag
-    as the session's auth events) and `swiperLabel` (evaluation sessions only).
+    as the session's auth events), `swiperLabel` (evaluation sessions only) and `captureMode`
+    (the app's mode at capture). A `PUT` does not change them.
   - **Other swiper.** The first label stored for a user's session is its owner. A stroke whose
     label differs is stored with `excluded_reason = 'other-swiper'`. An unlabelled stroke is the
     owner's: clearing the label ends evaluation. The app uploads in capture order, so the
-    owner's first stroke is always stored first. Operators set the owner's label first.
-  - **Locked window.** When a session locks, the app queues `POST /users/{id}/locks` with the
-    client IDs of the strokes whose results were in the window, plus K, N and the time. It goes
-    through the same ordered queue as strokes, so they are stored before it arrives. The
-    service records a `session_locks` row and marks those strokes `locked-window`. The whole
-    window is marked, not only its mismatches: a matched stroke inside it may be an impostor's
-    false accept, and losing at most N − K genuine strokes per lock is cheap.
-  - **Kept, not deleted.** Excluded strokes stay in MySQL with their reason; nothing is lost
-    for the record or for later analysis.
+    owner's first stroke is stored first. Operators set the owner's label first.
+  - **Locked session.** When a session locks, the app queues `POST /users/{id}/locks` with the
+    session tag, K, N and the time. It goes through the same ordered queue as strokes, so the
+    session's strokes are stored before it arrives. The service records a `session_locks` row
+    and marks the session's unlabelled verification strokes `locked-session`. Marking only the
+    window would miss strokes whose answers were still in flight at the lock, strokes that got no
+    result (network, 503), and an impostor's early matches that had already left the window.
+    Labelled strokes are not touched, because their swiper is known.
+  - **Kept, not deleted.** Excluded strokes stay in MySQL with their reason.
   - **Skipped by the trainer and the count.** `GET /count` and the trainer read only
-    `excluded_reason IS NULL`, so the count means "strokes usable for training". It can drop
-    after a lock; Req 8.4.3.3 already returns the user to enrollment if it falls below 50.
-    Training summaries report the two counts in `excludedRows`.
+    `excluded_reason IS NULL`, so the count means "strokes usable for training". Training
+    summaries report the two counts in `excludedRows`.
+  - **A lock cannot undo enrollment.** The app verifies only once the server's count has reached
+    50, and a lock excludes only strokes captured after that, so the count stays at 50 or more and
+    re-login returns to verification, as Req 8.4.3.3 requires.
   - **The replay uses the same owner rule** for auth events: an unlabelled result is the
     owner's.
+- **Accepted costs and limits:**
+  - A false lock also drops the owner's verification strokes from that session.
+  - An impostor whose session never locks is still trained on, as are one's strokes during
+    enrollment, which is not verified.
+  - A model already trained on a session's strokes keeps them until the next trainer run.
 - **Rejected:** (a) excluding every mismatched stroke: genuine hard strokes would be dropped,
   so the model would tighten and reject more genuine strokes with each retrain. (b) Not
   uploading other swipers' strokes: loses evaluation data that per-use-case and impostor
   analyses can still use. (c) Deciding locks on the server by replaying auth events: the
-  server does not know the K and N the phone was using, and the phone already knows the window.
+  server does not know the K and N the phone was using. (d) Excluding only the window's strokes:
+  leaves the gaps above. (e) Training only on enrollment strokes: also closes the never-locked
+  case, but leaves 50 strokes per user to train and evaluate on.
 - **Requirement changes if accepted:** Req 4.4.3 should read "count of stored strokes usable
-  for training"; Req 7.4.2 should add the two exclusions. No PDF revision yet.
+  for training"; Req 7.4.2 should add the two exclusions. No PDF revision yet. TC-CA-05 no
+  longer expects an unchanged count after re-login.

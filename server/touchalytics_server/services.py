@@ -184,7 +184,7 @@ def list_strokes(engine: Engine, user_id: int, use_case: Optional[str], include_
 # ---------------------------------------------------------------- session locks (D13)
 
 def report_lock(engine: Engine, user_id: int, report: dict) -> tuple[dict, bool]:
-    """Record a lock and exclude its window's strokes from training. Returns (LockRecorded, created).
+    """Record a lock and exclude its session's verification strokes from training. Returns (LockRecorded, created).
 
     `clientLockId` is the idempotency key, as `clientStrokeId` is for strokes: a repeat returns
     the original lock and changes nothing.
@@ -197,7 +197,7 @@ def report_lock(engine: Engine, user_id: int, report: dict) -> tuple[dict, bool]
             if existing is not None:
                 return _existing_lock(existing, user_id), False
             lock_id = repo.insert_lock(conn, user_id, report)
-            marked = repo.mark_locked_window(conn, user_id, lock_id, report["clientStrokeIds"])
+            marked = repo.mark_locked_session(conn, user_id, lock_id, report["sessionTag"])
     except IntegrityError as exc:
         if not _is_duplicate(exc, "uq_session_locks_client_lock_id"):
             raise

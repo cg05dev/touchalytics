@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from .features import FEATURE_COLUMNS, FEATURE_ORDER
@@ -32,7 +32,7 @@ COUNT_PHASE2_STROKES = text(
 )
 SESSION_OWNER_LABEL = text(
     "SELECT swiper_label FROM strokes WHERE user_id = :user_id AND session_tag = :session_tag "
-    "AND swiper_label IS NOT NULL ORDER BY started_at, stroke_id LIMIT 1"
+    "AND swiper_label IS NOT NULL ORDER BY stroke_id LIMIT 1"
 )
 SELECT_BY_CLIENT_ID = text(
     "SELECT stroke_id, user_id FROM strokes WHERE client_stroke_id = :client_stroke_id"
@@ -43,9 +43,9 @@ SELECT_STROKE_FOR_UPDATE = text(
 )
 INSERT_STROKE = text(
     "INSERT INTO strokes (client_stroke_id, user_id, use_case, started_at, ended_at, device_model, "
-    f"is_legacy, session_tag, swiper_label, excluded_reason, {_COLS}) VALUES (:client_stroke_id, "
+    f"is_legacy, session_tag, swiper_label, capture_mode, excluded_reason, {_COLS}) VALUES (:client_stroke_id, "
     ":user_id, :use_case, :started_at, :ended_at, :device_model, FALSE, :session_tag, "
-    f":swiper_label, :excluded_reason, {_PARAMS})"
+    f":swiper_label, :capture_mode, :excluded_reason, {_PARAMS})"
 )
 UPDATE_STROKE = text(
     "UPDATE strokes SET use_case = :use_case, started_at = :started_at, ended_at = :ended_at, "
@@ -98,14 +98,13 @@ INSERT_LOCK = text(
     "INSERT INTO session_locks (client_lock_id, user_id, session_tag, policy_k, policy_n, locked_at) "
     "VALUES (:client_lock_id, :user_id, :session_tag, :policy_k, :policy_n, :locked_at)"
 )
-# Expanding bind parameter: SQLAlchemy renders one placeholder per ID, values stay bound.
-MARK_LOCKED_WINDOW = text(
-    "UPDATE strokes SET lock_id = :lock_id, "
-    "excluded_reason = COALESCE(excluded_reason, 'locked-window') "
-    "WHERE user_id = :user_id AND is_legacy = FALSE AND lock_id IS NULL "
-    "AND client_stroke_id IN :client_stroke_ids"
+# Enrollment strokes were never checked, so a lock says nothing about them; a labelled stroke's
+# swiper is already known. Neither is touched.
+MARK_LOCKED_SESSION = text(
+    "UPDATE strokes SET lock_id = :lock_id, excluded_reason = 'locked-session' "
+    "WHERE user_id = :user_id AND session_tag = :session_tag AND capture_mode = 'verification' "
+    "AND swiper_label IS NULL AND excluded_reason IS NULL"
 )
-MARK_LOCKED_WINDOW = MARK_LOCKED_WINDOW.bindparams(bindparam("client_stroke_ids", expanding=True))
 SELECT_CURRENT_METRICS = text(
     "SELECT version_id, trained_at, algorithm, user_count, accuracy, false_accept_rate, "
     "false_reject_rate, baseline_accuracy, baseline_false_accept_rate, baseline_false_reject_rate "
@@ -190,6 +189,7 @@ def insert_stroke(conn: Connection, user_id: int, stroke: dict) -> int:
         "device_model": stroke.get("deviceModel"),
         "session_tag": stroke.get("sessionTag"),
         "swiper_label": stroke.get("swiperLabel"),
+        "capture_mode": stroke.get("captureMode"),
         "excluded_reason": stroke.get("excludedReason"),
         **_feature_params(stroke["features"]),
     }
@@ -197,7 +197,7 @@ def insert_stroke(conn: Connection, user_id: int, stroke: dict) -> int:
 
 
 def session_owner_label(conn: Connection, user_id: int, session_tag: str) -> Optional[str]:
-    """The first swiper label stored for this user's session, in capture order (D13)."""
+    """The first swiper label stored for this user's session, in upload order (D13)."""
     return conn.execute(SESSION_OWNER_LABEL,
                         {"user_id": user_id, "session_tag": session_tag}).scalar_one_or_none()
 
@@ -279,10 +279,10 @@ def insert_lock(conn: Connection, user_id: int, report: dict) -> int:
     }).lastrowid)
 
 
-def mark_locked_window(conn: Connection, user_id: int, lock_id: int, client_stroke_ids: list[str]) -> int:
-    """Link this user's listed strokes to the lock; returns how many were linked."""
-    return conn.execute(MARK_LOCKED_WINDOW, {
-        "lock_id": lock_id, "user_id": user_id, "client_stroke_ids": client_stroke_ids,
+def mark_locked_session(conn: Connection, user_id: int, lock_id: int, session_tag: str) -> int:
+    """Exclude the locked session's unlabelled verification strokes; returns how many."""
+    return conn.execute(MARK_LOCKED_SESSION, {
+        "lock_id": lock_id, "user_id": user_id, "session_tag": session_tag,
     }).rowcount
 
 

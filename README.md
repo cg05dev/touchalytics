@@ -79,8 +79,8 @@ hand (the service also trains on demand).
 To evaluate the lock policy (Req 8.4.5), record sessions with a swiper label: long-press the
 app's toolbar to open the session settings, enter who is swiping, and change it at each handoff.
 **Enter the owner's label first:** the first label of a session is taken as the owner, and strokes
-with any other label are stored but not trained on or counted (docs/decisions.md D13). Strokes in
-the window of a live lock are excluded the same way. Then replay the sessions at several (K, N)
+with any other label are stored but not trained on or counted (docs/decisions.md D13). When a
+live session locks, its verification strokes are excluded the same way. Then replay the sessions at several (K, N)
 settings:
 
 ```bash

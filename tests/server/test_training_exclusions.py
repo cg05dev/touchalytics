@@ -1,4 +1,4 @@
-"""D13: another swiper's strokes and a locked window's strokes are kept but not trained on or counted."""
+"""D13: another swiper's strokes and a locked session's strokes are kept but not trained on or counted."""
 import uuid
 
 import pytest
@@ -30,9 +30,13 @@ def count(client, user_id):
     return client.get(f"/users/{user_id}/count").get_json()["count"]
 
 
-def report(client, user_id, ids, **overrides):
+def verified(client, user_id, i, label=None, **kw):
+    return upload(client, user_id, i, label, captureMode="verification", **kw)
+
+
+def report(client, user_id, **overrides):
     body = {"clientLockId": str(uuid.uuid4()), "sessionTag": TAG, "k": 5, "n": 8,
-            "lockedAt": START_TIME + 60_000, "clientStrokeIds": ids, **overrides}
+            "lockedAt": START_TIME + 60_000, **overrides}
     return client.post(f"/users/{user_id}/locks", json=body), body
 
 
@@ -70,6 +74,24 @@ def test_strokes_without_a_session_or_label_are_never_excluded(client, sql):
     assert reasons(sql, 12) == [None, None, None]
 
 
+def test_the_owner_is_the_first_label_stored_whatever_the_device_clock_says(client, sql):
+    register(client, 12)
+    for i, label in [(100, "amy"), (5, "bob"), (6, "amy")]:   # the clock jumped back after amy's first
+        upload(client, 12, i, label)
+    assert reasons(sql, 12) == [None, "other-swiper", None]
+
+
+def test_a_put_keeps_the_stored_session_and_exclusion(client, sql):
+    register(client, 12)
+    upload(client, 12, 0, "amy")
+    cid = upload(client, 12, 1, "bob")
+    sid = query(sql, "SELECT stroke_id FROM strokes WHERE client_stroke_id = %s", (cid,))[0][0]
+    r = client.put(f"/strokes/{sid}", json=make_stroke(clientStrokeId=cid, sessionTag="other", swiperLabel="amy"))
+    assert r.status_code == 200
+    assert query(sql, "SELECT session_tag, swiper_label, excluded_reason FROM strokes WHERE stroke_id = %s",
+                 (sid,)) == [(TAG, "bob", "other-swiper")]
+
+
 def test_listing_shows_the_reason(client):
     register(client, 12)
     upload(client, 12, 0, "amy")
@@ -80,71 +102,97 @@ def test_listing_shows_the_reason(client):
 
 
 @pytest.mark.parametrize("field,value", [("swiperLabel", None), ("swiperLabel", ""), ("sessionTag", "x" * 65),
-                                         ("sessionTag", None), ("swiperLabel", 7)])
+                                         ("sessionTag", None), ("swiperLabel", 7),
+                                         ("captureMode", None), ("captureMode", "locked")])
 def test_bad_session_fields_are_rejected(client, field, value):
     register(client, 12)
     r = client.post("/users/12/strokes", json=make_stroke(**{field: value}))
     assert_error(r, "/users/{userId}/strokes", "post", 400, "VALIDATION_ERROR", field)
 
 
-# ---------------------------------------------------------------- locked window
+# ---------------------------------------------------------------- locked session
 
-def test_a_lock_excludes_its_window_and_lowers_the_count(client, sql):
+def test_a_lock_excludes_every_verification_stroke_of_its_session(client, sql):
+    """Not only the window: 12 strokes at (5, 8) include evicted, unanswered and in-flight ones."""
     register(client, 12)
-    ids = [upload(client, 12, i) for i in range(10)]
-    r, body = report(client, 12, ids[2:10])
+    for i in range(3):
+        upload(client, 12, i, captureMode="enrollment")
+    for i in range(3, 15):
+        verified(client, 12, i)
+    r, _ = report(client, 12)
     assert r.status_code == 201
     result = conforms(r, "/users/{userId}/locks", "post")
-    assert result["excludedStrokes"] == 8
-    assert reasons(sql, 12) == [None, None] + ["locked-window"] * 8
-    assert count(client, 12) == 2
-    lock = query(sql, "SELECT user_id, session_tag, policy_k, policy_n FROM session_locks")
-    assert lock == [(12, TAG, 5, 8)]
-    linked = query(sql, "SELECT COUNT(*) FROM strokes WHERE lock_id = %s", (result["lockId"],))
-    assert linked == [(8,)]
+    assert result["excludedStrokes"] == 12
+    assert reasons(sql, 12) == [None] * 3 + ["locked-session"] * 12
+    assert count(client, 12) == 3
+    assert query(sql, "SELECT user_id, session_tag, policy_k, policy_n FROM session_locks") == [(12, TAG, 5, 8)]
+    assert query(sql, "SELECT COUNT(*) FROM strokes WHERE lock_id = %s", (result["lockId"],)) == [(12,)]
+
+
+def test_a_lock_leaves_other_sessions_users_and_unmarked_strokes_alone(client, sql):
+    register(client, 12)
+    register(client, 13)
+    verified(client, 12, 0, tag="earlier")
+    verified(client, 12, 1, tag=None)
+    upload(client, 12, 2)                     # no capture mode
+    verified(client, 12, 3)
+    verified(client, 13, 4)                   # same tag, other user
+    r, _ = report(client, 12)
+    assert r.get_json()["excludedStrokes"] == 1
+    assert reasons(sql, 12) == [None, None, None, "locked-session"]
+    assert reasons(sql, 13) == [None]
+
+
+def test_a_lock_leaves_labelled_strokes_alone(client, sql):
+    """An evaluation recorded earlier in the session keeps its data: those swipers are known."""
+    register(client, 12)
+    verified(client, 12, 0, "amy")
+    verified(client, 12, 1, "bob")
+    verified(client, 12, 2)
+    r, _ = report(client, 12)
+    assert r.get_json()["excludedStrokes"] == 1
+    assert reasons(sql, 12) == [None, "other-swiper", "locked-session"]
+
+
+def test_a_lock_never_takes_an_enrolled_user_back_to_enrollment(client):
+    """Req 8.4.3.3: enrolled and verified in one login session, then locked."""
+    register(client, 12)
+    for i in range(50):
+        upload(client, 12, i, captureMode="enrollment")
+    for i in range(50, 58):
+        verified(client, 12, i)
+    report(client, 12)
+    assert client.get("/users/12/count").get_json() == {"userId": 12, "count": 50, "required": 50}
 
 
 def test_a_repeated_report_changes_nothing(client, sql):
     register(client, 12)
-    ids = [upload(client, 12, i) for i in range(3)]
-    first, body = report(client, 12, ids[:2])
-    again = client.post("/users/12/locks", json={**body, "clientStrokeIds": ids})
+    verified(client, 12, 0)
+    first, body = report(client, 12)
+    verified(client, 12, 1)
+    again = client.post("/users/12/locks", json=body)
     assert again.status_code == 200
     assert conforms(again, "/users/{userId}/locks", "post") == {"lockId": first.get_json()["lockId"],
                                                                 "excludedStrokes": 0}
-    assert reasons(sql, 12) == ["locked-window", "locked-window", None]
+    assert reasons(sql, 12) == ["locked-session", None]
 
 
-def test_unknown_and_other_users_strokes_are_ignored(client, sql):
+def test_a_session_without_strokes_can_lock(client):
     register(client, 12)
-    register(client, 13)
-    mine = upload(client, 12, 0)
-    theirs = upload(client, 13, 1)
-    r, _ = report(client, 12, [mine, theirs, str(uuid.uuid4())])
-    assert r.get_json()["excludedStrokes"] == 1
-    assert reasons(sql, 13) == [None]
-
-
-def test_an_other_swiper_stroke_keeps_its_reason_inside_a_lock(client, sql):
-    register(client, 12)
-    a = upload(client, 12, 0, "amy")
-    b = upload(client, 12, 1, "bob")
-    r, _ = report(client, 12, [a, b])
-    assert r.get_json()["excludedStrokes"] == 2
-    assert reasons(sql, 12) == ["locked-window", "other-swiper"]
+    r, _ = report(client, 12)
+    assert (r.status_code, r.get_json()["excludedStrokes"]) == (201, 0)
 
 
 def test_a_lock_id_cannot_be_reused_by_another_user(client):
     register(client, 12)
     register(client, 13)
-    ids = [upload(client, 12, 0)]
-    _, body = report(client, 12, ids)
+    _, body = report(client, 12)
     r = client.post("/users/13/locks", json=body)
     assert_error(r, "/users/{userId}/locks", "post", 400, "VALIDATION_ERROR", "clientLockId")
 
 
 def test_a_lock_for_an_unknown_user_is_404(client):
-    r, _ = report(client, 99, [str(uuid.uuid4())])
+    r, _ = report(client, 99)
     assert_error(r, "/users/{userId}/locks", "post", 404, "NOT_FOUND")
 
 
@@ -152,23 +200,21 @@ def test_a_lock_for_an_unknown_user_is_404(client):
     ({"k": 9, "n": 8}, "n"),
     ({"k": 0}, "k"),
     ({"n": 51}, "n"),
-    ({"clientStrokeIds": []}, "clientStrokeIds"),
-    ({"clientStrokeIds": [str(uuid.uuid4())] * 2}, "clientStrokeIds"),
-    ({"clientStrokeIds": [str(uuid.uuid4()) for _ in range(51)]}, "clientStrokeIds"),
-    ({"clientStrokeIds": ["not-a-uuid"]}, "clientStrokeIds.0"),
+    ({"clientLockId": "not-a-uuid"}, "clientLockId"),
     ({"sessionTag": ""}, "sessionTag"),
     ({"lockedAt": -1}, "lockedAt"),
 ])
 def test_bad_lock_reports_are_rejected_and_write_nothing(client, sql, overrides, field):
     register(client, 12)
-    r, _ = report(client, 12, [str(uuid.uuid4())], **overrides)
+    r, _ = report(client, 12, **overrides)
     assert_error(r, "/users/{userId}/locks", "post", 400, "VALIDATION_ERROR", field)
     assert query(sql, "SELECT COUNT(*) FROM session_locks") == [(0,)]
 
 
 def test_deleting_a_user_removes_their_locks(client, sql):
     register(client, 12)
-    report(client, 12, [upload(client, 12, 0)])
+    verified(client, 12, 0)
+    report(client, 12)
     query(sql, "DELETE FROM users WHERE user_id = 12")
     assert query(sql, "SELECT COUNT(*) FROM session_locks") == [(0,)]
 
@@ -181,9 +227,10 @@ def test_the_trainer_skips_excluded_strokes(client, engine, sql):
     for i in range(50, 53):
         upload(client, 12, i, "amy")
     other = [upload(client, 12, i, "bob") for i in range(53, 56)]
-    locked = [upload(client, 12, i, "amy") for i in range(56, 60)]
-    report(client, 12, locked)
+    for i in range(56, 60):
+        verified(client, 12, i, tag="s2")
+    report(client, 12, sessionTag="s2")
     ds = trainer.load_dataset(engine, enroll_min=50)
     assert len(ds.stroke_ids) == 53
-    assert ds.excluded_rows == {"legacy": 0, "incomplete": 0, "otherSwiper": len(other), "lockedWindow": 4}
+    assert ds.excluded_rows == {"legacy": 0, "incomplete": 0, "otherSwiper": len(other), "lockedSession": 4}
     assert count(client, 12) == 53

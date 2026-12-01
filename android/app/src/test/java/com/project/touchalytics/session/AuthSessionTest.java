@@ -7,9 +7,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.util.Arrays;
-import java.util.Collections;
-
 import org.junit.Test;
 
 /** The session controller (TC-CA-02, Req 8.4.2.2, 8.4.3, 8.4.4). */
@@ -17,47 +14,6 @@ public class AuthSessionTest {
 
     private static boolean feed(AuthSession s, AuthSession.Result r) {
         return s.onResult(s.next(), r);
-    }
-
-    @Test
-    public void theWindowNamesItsStrokesForTheLockReport() {
-        AuthSession s = new AuthSession(new AuthPolicy(2, 3));
-        String[] ids = {"s0", "s1", "s2", "s3"};
-        AuthSession.Ticket[] t = new AuthSession.Ticket[4];
-        for (int i = 0; i < 4; i++) {
-            t[i] = s.next(ids[i]);
-        }
-        s.onResult(t[0], MATCH);
-        s.onResult(t[2], NO_RESULT);              // no result: not in the window, not reported
-        s.onResult(t[1], MATCH);
-        assertEquals(Arrays.asList("s0", "s1"), s.windowStrokeIds());
-
-        s = new AuthSession(new AuthPolicy(2, 3));
-        for (int i = 0; i < 4; i++) {
-            t[i] = s.next(ids[i]);
-        }
-        s.onResult(t[0], MATCH);
-        s.onResult(t[1], MISMATCH);
-        s.onResult(t[2], MATCH);
-        assertTrue(s.onResult(t[3], MISMATCH));    // window s1 s2 s3 holds 2 of 3: locks
-        assertEquals(Arrays.asList("s1", "s2", "s3"), s.windowStrokeIds());
-    }
-
-    @Test
-    public void windowStrokeIdsSurviveASnapshot() {
-        AuthSession s = new AuthSession(new AuthPolicy(3, 3));
-        s.onResult(s.next("a"), MATCH);
-        s.onResult(s.next("b"), MISMATCH);
-        AuthSession r = AuthSession.restore(new AuthPolicy(3, 3), s.snapshot());
-        assertEquals(Arrays.asList("a", "b"), r.windowStrokeIds());
-    }
-
-    @Test
-    public void anEvaluationSessionReportsNoStrokes() {
-        AuthSession s = new AuthSession(new AuthPolicy(1, 1));
-        s.setEvaluation(true);
-        assertFalse(s.onResult(s.next("a"), MISMATCH));
-        assertEquals(Collections.emptyList(), s.windowStrokeIds());
     }
 
     @Test

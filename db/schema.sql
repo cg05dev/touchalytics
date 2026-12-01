@@ -44,8 +44,8 @@ INSERT INTO use_cases (name, description) VALUES
     ('swipe-game',       'Swipe across moving targets');
 
 -- ---------------------------------------------------------------------------
--- session_locks (D13): one row per lock the app reports. Strokes that were in the
--- window when it locked point here and are excluded from training and the count.
+-- session_locks (D13): one row per lock the app reports. The session's verification
+-- strokes point here and are excluded from training and the count.
 -- ---------------------------------------------------------------------------
 CREATE TABLE session_locks (
     lock_id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -80,9 +80,10 @@ CREATE TABLE strokes (
     is_legacy         BOOLEAN     NOT NULL DEFAULT FALSE,
     session_tag       VARCHAR(64) NULL COMMENT 'Login session the stroke was captured in (D13)',
     swiper_label      VARCHAR(64) NULL COMMENT 'Evaluation sessions only (D13)',
-    excluded_reason   ENUM('other-swiper', 'locked-window') NULL
+    capture_mode      ENUM('enrollment', 'verification') NULL COMMENT 'The app''s mode at capture (D13)',
+    excluded_reason   ENUM('other-swiper', 'locked-session') NULL
                       COMMENT 'Set: kept for the record, not used for training or the count (D13)',
-    lock_id           BIGINT UNSIGNED NULL COMMENT 'The lock whose window held this stroke (D13)',
+    lock_id           BIGINT UNSIGNED NULL COMMENT 'The lock of the session this stroke was verified in (D13)',
 
     -- The 30 features, in FEATURE_ORDER (Req 3.4.1.3.1–30). Units: px, ms, px/ms, px/ms², rad.
     start_x                        DOUBLE NULL,  --  1  Phase 1
@@ -123,7 +124,7 @@ CREATE TABLE strokes (
     KEY idx_strokes_user_legacy_use_case (user_id, is_legacy, use_case),
     KEY idx_strokes_use_case (use_case),
     -- Owner label of a session (D13)
-    KEY idx_strokes_session (user_id, session_tag, started_at),
+    KEY idx_strokes_session (user_id, session_tag),
 
     CONSTRAINT fk_strokes_user FOREIGN KEY (user_id)
         REFERENCES users (user_id) ON DELETE CASCADE,

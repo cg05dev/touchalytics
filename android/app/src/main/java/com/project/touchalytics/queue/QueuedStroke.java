@@ -11,7 +11,7 @@ import androidx.room.PrimaryKey;
  * or not, so uploads always happen in capture order (Req 4.4.4.1). The row is deleted only after
  * the service confirms the stroke is stored (Req 4.4.4.2).
  *
- * <p>A lock report (D13) uses the same table, so it is sent only after the strokes it names.
+ * <p>A lock report (D13) uses the same table, so it is sent only after its session's strokes.
  * Its {@code clientStrokeId} column holds the clientLockId.
  */
 @Entity(tableName = "stroke_queue", indices = {@Index(value = "client_stroke_id", unique = true)})
