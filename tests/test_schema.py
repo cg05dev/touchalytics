@@ -81,7 +81,7 @@ def test_all_tables_exist(db):
 def test_use_cases_are_seeded(db):
     with db.cursor() as cur:
         cur.execute("SELECT name FROM use_cases ORDER BY name")
-        assert [r[0] for r in cur.fetchall()] == ["image-comparison", "news", "swipe-game"]
+        assert [r[0] for r in cur.fetchall()] == ["news", "swipe-game"]
 
 
 def test_strokes_feature_columns_in_database_follow_feature_order(db):

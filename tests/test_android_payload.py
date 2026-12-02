@@ -93,6 +93,6 @@ def test_every_registered_use_case_name_matches_the_contract():
         found = re.search(r'String name\(\) \{\s*return "([^"]+)";', source.read_text(encoding="utf-8"))
         if found:
             names.append(found.group(1))
-    assert {"news", "image-comparison", "swipe-game"} <= set(names)
+    assert sorted(names) == ["news", "swipe-game"]  # D15
     for name in names:
         assert re.fullmatch(pattern, name), name

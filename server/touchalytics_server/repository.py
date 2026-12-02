@@ -26,10 +26,13 @@ SELECT_ONE = text("SELECT 1")
 SELECT_USER = text("SELECT user_id, registered_at FROM users WHERE user_id = :user_id")
 INSERT_USER = text("INSERT INTO users (user_id) VALUES (:user_id)")
 USE_CASE_EXISTS = text("SELECT 1 FROM use_cases WHERE name = :name")
-COUNT_PHASE2_STROKES = text(
-    "SELECT COUNT(*) FROM strokes WHERE user_id = :user_id AND is_legacy = FALSE "
-    "AND excluded_reason IS NULL"
+# Usable strokes per use case: Phase 2 and not excluded (D13). Served by
+# idx_strokes_user_legacy_use_case (Req 5.4.5).
+COUNT_USABLE_BY_USE_CASE = text(
+    "SELECT use_case, COUNT(*) FROM strokes WHERE user_id = :user_id AND is_legacy = FALSE "
+    "AND excluded_reason IS NULL GROUP BY use_case"
 )
+LIST_USE_CASES = text("SELECT name FROM use_cases ORDER BY name")
 SESSION_OWNER_LABEL = text(
     "SELECT swiper_label FROM strokes WHERE user_id = :user_id AND session_tag = :session_tag "
     "AND swiper_label IS NOT NULL ORDER BY stroke_id LIMIT 1"
@@ -156,8 +159,14 @@ def use_case_exists(conn: Connection, name: str) -> bool:
     return conn.execute(USE_CASE_EXISTS, {"name": name}).first() is not None
 
 
-def count_phase2_strokes(conn: Connection, user_id: int) -> int:
-    return int(conn.execute(COUNT_PHASE2_STROKES, {"user_id": user_id}).scalar_one())
+def use_case_names(conn: Connection) -> list[str]:
+    return [r[0] for r in conn.execute(LIST_USE_CASES)]
+
+
+def usable_by_use_case(conn: Connection, user_id: int) -> dict[str, int]:
+    """Every registered use case with this user's usable stroke count, 0 included."""
+    counts = dict(conn.execute(COUNT_USABLE_BY_USE_CASE, {"user_id": user_id}).all())
+    return {name: int(counts.get(name, 0)) for name in use_case_names(conn)}
 
 
 def current_model_version(conn: Connection) -> Optional[int]:

@@ -32,6 +32,9 @@ public final class ApiModels {
         public int userId;
         public int count;
         public int required;
+        /** D14; null from a server that predates it. */
+        public Integer perUseCaseMax;
+        public java.util.Map<String, Integer> byUseCase;
     }
 
     /** POST /users/{userId}/strokes response. */

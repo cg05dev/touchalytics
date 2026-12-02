@@ -14,14 +14,12 @@ import java.util.Set;
 /** Use-case names (Req 2.4.4.1) and the game's hit test. */
 public class UseCaseRegistryTest {
     @Test
-    public void offersTheThreeRequiredUseCasesNewsFirst() {
+    public void offersNewsFirstThenTheSwipeGame() {
         List<String> names = new ArrayList<>();
         for (UseCase u : UseCaseRegistry.ALL) {
             names.add(u.name());
         }
-        assertEquals("news", names.get(0));
-        assertTrue(names.contains("image-comparison"));
-        assertTrue(names.contains("swipe-game"));
+        assertEquals(java.util.Arrays.asList("news", "swipe-game"), names);  // D15
     }
 
     @Test
@@ -37,7 +35,7 @@ public class UseCaseRegistryTest {
     @Test
     public void unknownNamesFallBackToTheDefault() {
         assertEquals(0, UseCaseRegistry.indexOf("not-registered"));
-        assertEquals(2, UseCaseRegistry.indexOf("swipe-game"));
+        assertEquals(1, UseCaseRegistry.indexOf("swipe-game"));
     }
 
     @Test

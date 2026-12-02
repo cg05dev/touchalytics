@@ -40,8 +40,7 @@ CREATE TABLE use_cases (
 
 INSERT INTO use_cases (name, description) VALUES
     ('news',             'Reading/browsing WebView (Phase 1 task)'),
-    ('image-comparison', 'Swipe between image pairs'),
-    ('swipe-game',       'Swipe across moving targets');
+    ('swipe-game',       'Swipe across moving targets');  -- image-comparison dropped (D15)
 
 -- ---------------------------------------------------------------------------
 -- session_locks (D13): one row per lock the app reports. The session's verification

@@ -74,15 +74,17 @@ def test_count_includes_only_phase2_strokes(client, sql):
     add_legacy_stroke(sql, 12, "phase1/12/b")
     add_strokes(client, 12, 3)
     r = client.get("/users/12/count")
-    assert conforms(r, "/users/{userId}/count", "get") == {"userId": 12, "count": 3, "required": ENROLL_MIN}
+    body = conforms(r, "/users/{userId}/count", "get")
+    assert (body["count"], body["required"]) == (3, ENROLL_MIN)
+    assert body["byUseCase"] == {"news": 2, "swipe-game": 1}
 
 
 def test_count_reaches_enrollment_threshold(client):
     """TC-API-05: the count the app switches modes on reaches `required` at stroke 50."""
     register(client, 5)
-    add_strokes(client, 5, ENROLL_MIN - 1)
+    add_strokes(client, 5, ENROLL_MIN - 1)  # 25 news, 24 swipe-game
     assert client.get("/users/5/count").get_json()["count"] == ENROLL_MIN - 1
-    add_strokes(client, 5, 1)
+    add_strokes(client, 5, 1, "swipe-game")
     body = client.get("/users/5/count").get_json()
     assert body["count"] == body["required"] == ENROLL_MIN
 
@@ -404,7 +406,7 @@ def test_injection_in_body_strings_is_stored_as_data(client, sql):
     evil = "Pixel'); DROP TABLE strokes; --"
     assert client.post("/users/12/strokes", json=make_stroke(deviceModel=evil)).status_code == 201
     assert query(sql, "SELECT device_model FROM strokes") == [(evil,)]
-    assert count_rows(sql, "use_cases") == 3
+    assert count_rows(sql, "use_cases") == 2  # news, swipe-game (D15)
 
 
 def test_injection_in_query_string_is_rejected(client):

@@ -229,3 +229,50 @@ by the team; **Superseded** entries are kept for the record and name their repla
 - **Requirement changes if accepted:** Req 4.4.3 should read "count of stored strokes usable
   for training"; Req 7.4.2 should add the two exclusions. No PDF revision yet. TC-CA-05 no
   longer expects an unchanged count after re-login.
+
+### D14. Enrollment counts at most an equal share per use case — Accepted
+
+- **Decided:** 2026-12-02 by the team, during the first data-collection session.
+- **Context:** enrollment counted any 50 strokes. Users 21 and 22 both enrolled with 50 News
+  strokes, made in under a minute. In verification, user 21's first 4 swipe-game strokes were all
+  rejected and the session locked: a swipe-game flick is a different gesture from a News scroll,
+  and the model had never seen one. Section 2 makes every use case part of normal use, so a user
+  who enrolls in one is locked out in the others.
+- **Decision:**
+  - Each use case counts at most ⌈ENROLL_MIN ÷ U⌉ strokes toward ENROLL_MIN, where U is the number
+    of rows in `use_cases`. With news and swipe-game (D15) that is ⌈50 ÷ 2⌉ = 25, so enrollment
+    needs 25 strokes in each. (With the original three use cases it was 17.)
+  - It is still one threshold (Req 10.3): `GET /count`, the `NOT_ENROLLED` check on
+    `/authenticate` and the trainer's eligibility rule all call `enrollment.enrolled_count`.
+  - Strokes beyond the cap are stored and trained on; they only stop counting.
+  - `GET /count` also returns `perUseCaseMax` and the usable strokes per use case, and the app's
+    status strip says when the current use case is full and which one to switch to.
+- **Consequences:**
+  - Users 21 and 22 drop from 50 to 25 and return to enrollment until they make 25 swipe-game
+    strokes. Nothing is deleted.
+  - Registering another use case lowers the cap (to 17 for three) and sends every user back to
+    enrollment until they use it. That is intended: the model must see every use case.
+- **Rejected:** (a) one model per use case: three times the enrollment for the same coverage.
+  (b) A separate minimum per use case on top of the 50: a second threshold to keep in step with
+  the first. (c) Blocking capture in a full use case: those strokes are still good training data.
+- **Requirement changes:** Req 4.4.3.1 and 7.4.3 should say "50 strokes, at most 25 from either
+  use case". No PDF revision yet.
+
+### D15. The image comparison use case is dropped — Accepted
+
+- **Decided:** 2026-12-02 by the team, during the first data-collection session.
+- **Context:** with D14, enrollment needs every use case. The team chose to keep News and the
+  swipe game and drop image comparison, so enrollment is 25 strokes in each.
+- **Decision:**
+  - `ImageComparisonUseCase` and `PatternView` are removed from the app; the selector offers
+    News and Swipe game.
+  - `image-comparison` is removed from `use_cases` (`db/migrations/002_d15_drop_image_comparison.sql`
+    for existing databases). The service then refuses it as an unregistered use case.
+  - User 21's 11 image-comparison strokes, made minutes before the decision, were backed up to
+    `data/backups/` and deleted with the team's approval.
+- **Consequences:** **Req 2.4.1 is no longer met.** It asks for at least two swipe use cases besides
+  the news page; one remains. Req 2.4.1.1 (image comparison) is dropped and listed under `removed`
+  in `docs/test-cases/requirements.yaml`; 2.4.4.1 no longer lists image-comparison. The
+  Software Requirements Book needs a Rev 4 for 2.4.1, 2.4.1.1 and 2.4.4.1, or the instructor's
+  agreement.
+- **Rejected:** keeping the strokes under a retired-use-case flag: a schema change for 11 strokes.

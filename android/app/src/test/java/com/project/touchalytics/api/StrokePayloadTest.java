@@ -44,7 +44,7 @@ public class StrokePayloadTest {
             StrokePoint p = new StrokePoint(540 - 3.5 * i, 1500 - 60.0 * i - 2.0 * i * i, t0 + 8 * i,
                     0.55 + 0.01 * i, 0.12, 0.25);
             if (i == 0) {
-                r.down(p, "image-comparison", 1, OFFSET);
+                r.down(p, "swipe-game", 1, OFFSET);
             } else if (i < 8) {
                 r.move(p);
             } else {
@@ -69,7 +69,7 @@ public class StrokePayloadTest {
     public void hasTheContractFields() {
         JsonObject body = sampleInput("Pixel 8");
         assertEquals(ID, body.get("clientStrokeId").getAsString());
-        assertEquals("image-comparison", body.get("useCase").getAsString());
+        assertEquals("swipe-game", body.get("useCase").getAsString());
         assertEquals(1_767_225_600_000L, body.get("startTime").getAsLong());
         assertEquals(1_767_225_600_064L, body.get("endTime").getAsLong());
         assertEquals("Pixel 8", body.get("deviceModel").getAsString());

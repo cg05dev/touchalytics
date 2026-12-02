@@ -4,10 +4,12 @@
 # has no test case, or if a test case cites a requirement that is not listed here.
 #
 # Excluded: 3.4.3, 9.1.3, 9.2.2, 9.6.2 and 9.7.3, and the "Verification:" sentences of Section 9, were struck
-# in Rev 2 (checked against the marked PDF). They are listed under `removed` so that a test case cannot cite them by
+# in Rev 2 (checked against the marked PDF). 2.4.1.1 was dropped by decision D15 (Rev 4 pending). They are listed under `removed` so that a test case cannot cite them by
 # mistake.
 
 removed:
+  - id: "2.4.1.1"
+    text: Image-comparison use case (dropped by decision D15; Requirements Book Rev 4 pending)
   - id: "3.4.3"
     text: Feature extraction covered by unit tests against a hand-computed stroke (struck in Rev 2)
   - id: "9.1.3"
@@ -25,7 +27,6 @@ sections:
     kind: Functional
     requirements:
       - {id: "2.4.1",   text: "At least two swipe use cases that are not the Phase 1 news page"}
-      - {id: "2.4.1.1", text: "Image-comparison use case: swipe to move between images"}
       - {id: "2.4.1.2", text: "Fruit Ninja-style use case: swipe across moving targets"}
       - {id: "2.4.1.3", text: "Reading/browsing use case retained for Phase 1-comparable strokes"}
       - {id: "2.4.2",   text: "Every use case records strokes only through SwipeCapture"}
@@ -34,7 +35,7 @@ sections:
       - {id: "2.4.3",   text: "User selects the use case before collection and may change it during a session"}
       - {id: "2.4.3.1", text: "Changing use case does not reset stroke count or authentication state"}
       - {id: "2.4.4",   text: "Every stored stroke records the use case that produced it"}
-      - {id: "2.4.4.1", text: "Use-case name is news, image-comparison, swipe-game, or a later registered name"}
+      - {id: "2.4.4.1", text: "Use-case name is news, swipe-game, or a later registered name (image-comparison dropped, D15)"}
       - {id: "2.4.4.2", text: "Classifier evaluation can group strokes by use case"}
       - {id: "2.4.5.1", text: "Active use case name visible while swiping"}
       - {id: "2.4.5.2", text: "Game does not drop touch events; every ACTION_MOVE is recorded"}

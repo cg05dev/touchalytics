@@ -23,7 +23,11 @@ import com.project.touchalytics.queue.QueuedStroke;
 import com.project.touchalytics.queue.ServerCount;
 import com.project.touchalytics.queue.StrokeQueueDao;
 import com.project.touchalytics.queue.UploadWorker;
+import com.project.touchalytics.usecase.UseCase;
+import com.project.touchalytics.usecase.UseCaseRegistry;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -116,6 +120,7 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
 
     public void setUseCase(String name) {
         state.set(KEY_USE_CASE, name);  // counters and window are untouched (Req 2.4.3.1)
+        publish();  // the strip shows this use case's enrollment share (D14)
     }
 
     // ---------------------------------------------------------------- debug screen (SDD 9.1)
@@ -159,7 +164,18 @@ public class SessionViewModel extends AndroidViewModel implements SwipeCaptureLa
                 serverCount == null ? null : serverCount.count,
                 serverCount == null ? null : serverCount.required,
                 pending == null ? 0 : pending, failed == null ? 0 : failed,
-                auth.matches(), auth.nonMatches(), auth.isLocked(), swiperLabel()));
+                auth.matches(), auth.nonMatches(), auth.isLocked(), swiperLabel(),
+                serverCount == null ? null : UseCaseProgress.of(ServerCount.decode(serverCount.byUseCase),
+                        serverCount.perUseCaseMax, useCase(), USE_CASE_LABELS)));
+    }
+
+    /** Every use case's name to its label, in selector order. */
+    private static final Map<String, String> USE_CASE_LABELS = new LinkedHashMap<>();
+
+    static {
+        for (UseCase u : UseCaseRegistry.ALL) {
+            USE_CASE_LABELS.put(u.name(), u.label());
+        }
     }
 
     /** Called by SwipeCapture on the UI thread for every finished stroke. */

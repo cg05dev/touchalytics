@@ -99,7 +99,7 @@ public class UploadWorker extends Worker {
             Response<ApiModels.StrokeCount> r = api.strokeCount(userId).execute();
             ApiModels.StrokeCount body = r.body();
             if (r.isSuccessful() && body != null) {
-                dao.saveCount(new ServerCount(userId, body.count, body.required, System.currentTimeMillis()));
+                dao.saveCount(ServerCount.from(userId, body, System.currentTimeMillis()));
             }
         } catch (IOException e) {
             Log.i(TAG, "count refresh failed: " + e.getMessage());  // the next upload refreshes it

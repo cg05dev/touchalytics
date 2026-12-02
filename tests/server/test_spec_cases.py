@@ -138,8 +138,7 @@ def test_api_04_listing(client, sql):
     register(client, 12)
     register(client, 13)
     news = add_strokes(client, 12, 3, "news")
-    images = add_strokes(client, 12, 2, "image-comparison")
-    game = add_strokes(client, 12, 1, "swipe-game")
+    game = add_strokes(client, 12, 2, "swipe-game")
     for key in ("a", "b"):
         add_legacy_stroke(sql, 12, key)
     add_strokes(client, 13, 5)
@@ -148,19 +147,19 @@ def test_api_04_listing(client, sql):
         return conforms(client.get(f"/users/12/strokes{params}"), path, "get")["strokes"]
 
     plain = listed()
-    assert {s["strokeId"] for s in plain} == {*news, *images, *game} and len(plain) == 6
+    assert {s["strokeId"] for s in plain} == {*news, *game} and len(plain) == 5
     assert {s["userId"] for s in plain} == {12} and all("points" not in s for s in plain)
     assert [s["startTime"] for s in plain] == sorted(s["startTime"] for s in plain)
 
-    assert [s["strokeId"] for s in listed("?useCase=image-comparison")] == images
+    assert [s["strokeId"] for s in listed("?useCase=swipe-game")] == game
 
     everything = listed("?includeLegacy=true")
     legacy = [s for s in everything if s["isLegacy"]]
-    assert len(everything) == 8 and len(legacy) == 2
+    assert len(everything) == 7 and len(legacy) == 2
     assert all(sum(v is None for v in s["features"].values()) == 19 for s in legacy)
 
     with_points = listed("?includePoints=true")
-    assert len(with_points) == 6
+    assert len(with_points) == 5
     for s in with_points:
         assert [p["t"] for p in s["points"]] == [0, 10, 20, 40]  # seq order
 
@@ -188,12 +187,19 @@ def test_api_05_count(client, sql):
     path = "/users/{userId}/count"
     register(client, 12)
     register(client, 77)
-    add_strokes(client, 12, 47)
+    for use_case, n in (("news", 25), ("swipe-game", 22)):
+        add_strokes(client, 12, n, use_case)
     for i in range(30):
         add_legacy_stroke(sql, 12, f"k{i}")
-    assert conforms(client.get("/users/12/count"), path, "get") == {"userId": 12, "count": 47, "required": 50}
-    assert conforms(client.get("/users/77/count"), path, "get") == {"userId": 77, "count": 0, "required": 50}
+    counts = {"news": 25, "swipe-game": 22}
+    assert conforms(client.get("/users/12/count"), path, "get") == {
+        "userId": 12, "count": 47, "required": 50, "perUseCaseMax": 25, "byUseCase": counts}
+    assert conforms(client.get("/users/77/count"), path, "get")["count"] == 0
     assert_error(client.get("/users/999/count"), path, "get", 404, "NOT_FOUND")
+
+    add_strokes(client, 12, 5, "news")  # D14: news already counts its 25
+    body = client.get("/users/12/count").get_json()
+    assert (body["count"], body["byUseCase"]["news"]) == (47, 30)
 
 
 # ---------------------------------------------------------------- TC-API-07
@@ -332,7 +338,7 @@ def test_ml_03_phase2_and_baseline_score_the_same_strokes(client, sql, monkeypat
     assert type(knn).__name__ == "KNeighborsClassifier" and knn.n_neighbors == 3
     assert np.array_equal(knn._fit_X, X[:, PHASE1_INDEX])  # the contract's 11 features, unscaled
 
-    assert [u["useCase"] for u in summary["byUseCase"]] == ["image-comparison", "news", "swipe-game"]
+    assert [u["useCase"] for u in summary["byUseCase"]] == ["news", "swipe-game"]
     assert sum(u["testSamples"] for u in summary["byUseCase"]) == summary["testSampleCount"]
     (row,) = query(sql, "SELECT accuracy, false_accept_rate, false_reject_rate, baseline_accuracy, "
                         "test_sample_count, report FROM model_versions")

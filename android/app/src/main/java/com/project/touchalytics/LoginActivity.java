@@ -81,7 +81,7 @@ public class LoginActivity extends AppCompatActivity {
                             + ApiModels.ApiError.describe(response.code(), response.errorBody()));
                     return;
                 }
-                ServerCount count = new ServerCount(userId, body.count, body.required, System.currentTimeMillis());
+                ServerCount count = ServerCount.from(userId, body, System.currentTimeMillis());
                 AppDatabase db = AppDatabase.get(LoginActivity.this);
                 db.getQueryExecutor().execute(() -> {
                     db.queue().saveCount(count);

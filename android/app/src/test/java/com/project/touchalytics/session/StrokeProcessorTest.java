@@ -66,7 +66,7 @@ public class StrokeProcessorTest {
         double[][] f1 = {{100, 200, 1000, 0.50, 0.10, 0.0}, {130, 240, 1010, 0.60, 0.12, 0.1},
                 {130, 240, 1010, 0.99, 0.99, 0.9}, {190, 300, 1020, 0.70, 0.14, 0.2}, {250, 400, 1040, 0.65, 0.13, 0.3}};
         List<JsonObject> uploads = new ArrayList<>();
-        for (String useCase : new String[]{"news", "image-comparison", "swipe-game"}) {
+        for (String useCase : new String[]{"news", "swipe-game"}) {
             StrokeRecorder r = new StrokeRecorder();
             CapturedStroke s = null;
             for (int i = 0; i < f1.length; i++) {
@@ -87,7 +87,6 @@ public class StrokeProcessorTest {
             uploads.add(upload);
         }
         assertEquals(uploads.get(0), uploads.get(1));  // only useCase differs
-        assertEquals(uploads.get(0), uploads.get(2));
     }
 
     @Test

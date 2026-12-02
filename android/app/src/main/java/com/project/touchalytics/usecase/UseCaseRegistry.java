@@ -8,8 +8,7 @@ import java.util.List;
 public final class UseCaseRegistry {
     public static final List<UseCase> ALL = Collections.unmodifiableList(Arrays.asList(
             new NewsUseCase(),
-            new ImageComparisonUseCase(),
-            new SwipeGameUseCase()));
+            new SwipeGameUseCase()));  // image comparison dropped (docs/decisions.md D15)
 
     private UseCaseRegistry() {
     }
