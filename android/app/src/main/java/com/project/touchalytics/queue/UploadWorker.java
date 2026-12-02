@@ -63,7 +63,9 @@ public class UploadWorker extends Worker {
             }
             Response<ResponseBody> response;
             try {
-                response = api.insertStroke(next.userId, ApiClient.json(next.payload)).execute();
+                response = (next.kind == QueuedStroke.KIND_LOCK
+                        ? api.reportLock(next.userId, ApiClient.json(next.payload))
+                        : api.insertStroke(next.userId, ApiClient.json(next.payload))).execute();
             } catch (IOException e) {
                 Log.i(TAG, "service unreachable; will retry: " + e.getMessage());
                 return Result.retry();
@@ -73,11 +75,12 @@ public class UploadWorker extends Worker {
                 case STORED:
                     closeQuietly(response.body());
                     dao.delete(next.seq);
-                    refreshCount(dao, api, next.userId);
+                    refreshCount(dao, api, next.userId);  // a lock can lower it (D13)
                     break;
                 case REJECTED:
                     String why = ApiModels.ApiError.describe(status, response.errorBody());
-                    Log.w(TAG, "stroke " + next.clientStrokeId + " rejected: " + why);
+                    Log.w(TAG, (next.kind == QueuedStroke.KIND_LOCK ? "lock " : "stroke ")
+                            + next.clientStrokeId + " rejected: " + why);
                     dao.markFailed(next.seq, why);
                     break;
                 case RETRY:

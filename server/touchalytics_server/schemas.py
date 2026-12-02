@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import (
     BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, create_model, field_validator,
@@ -81,13 +81,16 @@ class StrokeInput(BaseModel):
     startTime: EpochMillis
     endTime: EpochMillis
     deviceModel: Optional[Annotated[str, Field(max_length=64)]] = None
+    sessionTag: Optional[Annotated[str, Field(min_length=1, max_length=64)]] = None
+    swiperLabel: Optional[Annotated[str, Field(min_length=1, max_length=64)]] = None
+    captureMode: Optional[Literal["enrollment", "verification"]] = None
     features: FeatureVector  # type: ignore[valid-type]
     points: Annotated[list[TouchPoint], Field(min_length=4, max_length=10_000)]
 
-    @field_validator("deviceModel", mode="before")
+    @field_validator("deviceModel", "sessionTag", "swiperLabel", "captureMode", mode="before")
     @classmethod
-    def _no_null_device_model(cls, value: Any) -> Any:
-        # The contract types deviceModel as a string: omit it rather than send null.
+    def _no_null(cls, value: Any) -> Any:
+        # The contract types these as strings: omit them rather than send null.
         if value is None:
             raise ValueError("must be a string; omit the field instead of sending null")
         return value
@@ -98,6 +101,24 @@ class StrokeInput(BaseModel):
         start = info.data.get("startTime")
         if start is not None and value < start:
             raise ValueError("must be greater than or equal to startTime")
+        return value
+
+
+class LockReport(BaseModel):
+    """A session lock (D13)."""
+    model_config = STRICT
+    clientLockId: uuid.UUID
+    sessionTag: Annotated[str, Field(min_length=1, max_length=64)]
+    k: Annotated[JsonInt, Field(ge=1, le=50)]
+    n: Annotated[JsonInt, Field(ge=1, le=50)]
+    lockedAt: EpochMillis
+
+    @field_validator("n")
+    @classmethod
+    def _n_at_least_k(cls, value: int, info) -> int:
+        k = info.data.get("k")
+        if k is not None and k > value:
+            raise ValueError("must be greater than or equal to k")
         return value
 
 

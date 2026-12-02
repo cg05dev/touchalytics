@@ -1051,7 +1051,7 @@ cases:
       - "The session locks when 5 of the last 8 results are mismatches. The use case closes and capture stops, so no further strokes are uploaded."
       - "The lock screen says the swipes did not match and that re-login is required, and it looks different from error and network messages."
       - Back and Recents do not return to the use case.
-      - "After re-login the mode is Verification, the window is empty, the counters are reset, and the stored count is unchanged."
+      - "After re-login the mode is Verification, the window is empty, the counters are reset, and the stored count is at least 50. Every verification stroke of the locked session is stored with `excluded_reason` `locked-session` and is not counted (decision D13)."
 
   - id: TC-CA-06
     title: The lock policy is evaluated by replaying recorded sessions

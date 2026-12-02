@@ -47,12 +47,19 @@ public final class StrokeProcessor {
     }
 
     public Outcome process(CapturedStroke stroke, String clientStrokeId, String deviceModel) {
+        return process(stroke, clientStrokeId, deviceModel, null, null, null);
+    }
+
+    /** The last three go into the upload (D13); each may be null. */
+    public Outcome process(CapturedStroke stroke, String clientStrokeId, String deviceModel,
+                           String sessionTag, String swiperLabel, String captureMode) {
         ExtractionResult result = StrokeFeatureExtractor.extract(stroke.points(), previousEndT, stroke.rotation());
         if (!result.isAccepted()) {
             return new Outcome(false, result.rejectionReason(), null, null, null);
         }
         previousEndT = OptionalDouble.of(stroke.lastT());
-        JsonObject input = StrokePayload.strokeInput(stroke, result.features(), clientStrokeId, deviceModel);
+        JsonObject input = StrokePayload.strokeInput(stroke, result.features(), clientStrokeId, deviceModel,
+                sessionTag, swiperLabel, captureMode);
         return new Outcome(true, null, clientStrokeId, input, input.getAsJsonObject("features"));
     }
 }

@@ -27,7 +27,12 @@ SELECT_USER = text("SELECT user_id, registered_at FROM users WHERE user_id = :us
 INSERT_USER = text("INSERT INTO users (user_id) VALUES (:user_id)")
 USE_CASE_EXISTS = text("SELECT 1 FROM use_cases WHERE name = :name")
 COUNT_PHASE2_STROKES = text(
-    "SELECT COUNT(*) FROM strokes WHERE user_id = :user_id AND is_legacy = FALSE"
+    "SELECT COUNT(*) FROM strokes WHERE user_id = :user_id AND is_legacy = FALSE "
+    "AND excluded_reason IS NULL"
+)
+SESSION_OWNER_LABEL = text(
+    "SELECT swiper_label FROM strokes WHERE user_id = :user_id AND session_tag = :session_tag "
+    "AND swiper_label IS NOT NULL ORDER BY stroke_id LIMIT 1"
 )
 SELECT_BY_CLIENT_ID = text(
     "SELECT stroke_id, user_id FROM strokes WHERE client_stroke_id = :client_stroke_id"
@@ -38,8 +43,9 @@ SELECT_STROKE_FOR_UPDATE = text(
 )
 INSERT_STROKE = text(
     "INSERT INTO strokes (client_stroke_id, user_id, use_case, started_at, ended_at, device_model, "
-    f"is_legacy, {_COLS}) VALUES (:client_stroke_id, :user_id, :use_case, :started_at, :ended_at, "
-    f":device_model, FALSE, {_PARAMS})"
+    f"is_legacy, session_tag, swiper_label, capture_mode, excluded_reason, {_COLS}) VALUES (:client_stroke_id, "
+    ":user_id, :use_case, :started_at, :ended_at, :device_model, FALSE, :session_tag, "
+    f":swiper_label, :capture_mode, :excluded_reason, {_PARAMS})"
 )
 UPDATE_STROKE = text(
     "UPDATE strokes SET use_case = :use_case, started_at = :started_at, ended_at = :ended_at, "
@@ -53,7 +59,7 @@ DELETE_POINTS = text("DELETE FROM touch_points WHERE stroke_id = :stroke_id")
 # Optional filters use the "(:p IS NULL OR col = :p)" form so each query stays one constant.
 LIST_STROKES = text(
     "SELECT stroke_id, client_stroke_id, user_id, use_case, started_at, ended_at, device_model, "
-    f"is_legacy, {_COLS} FROM strokes WHERE user_id = :user_id "
+    f"is_legacy, excluded_reason, {_COLS} FROM strokes WHERE user_id = :user_id "
     "AND (:use_case IS NULL OR use_case = :use_case) "
     "AND (:include_legacy OR is_legacy = FALSE) "
     "ORDER BY started_at, stroke_id"
@@ -72,7 +78,8 @@ SELECT_CURRENT_MODEL = text(
 )
 LIST_USER_IDS = text("SELECT user_id FROM users ORDER BY user_id")
 LOAD_TRAINING_ROWS = text(
-    f"SELECT stroke_id, user_id, use_case, is_legacy, {_COLS} FROM strokes ORDER BY stroke_id"
+    f"SELECT stroke_id, user_id, use_case, is_legacy, excluded_reason, {_COLS} FROM strokes "
+    "ORDER BY stroke_id"
 )
 RETIRE_CURRENT_MODEL = text("UPDATE model_versions SET status = 'retired' WHERE status = 'current'")
 INSERT_MODEL_VERSION = text(
@@ -83,6 +90,20 @@ INSERT_MODEL_VERSION = text(
     ":enroll_min, :user_count, :sample_count, :test_sample_count, :accuracy, :false_accept_rate, "
     ":false_reject_rate, :baseline_accuracy, :baseline_false_accept_rate, "
     ":baseline_false_reject_rate, :report, :model_path)"
+)
+SELECT_LOCK = text(
+    "SELECT lock_id, user_id FROM session_locks WHERE client_lock_id = :client_lock_id"
+)
+INSERT_LOCK = text(
+    "INSERT INTO session_locks (client_lock_id, user_id, session_tag, policy_k, policy_n, locked_at) "
+    "VALUES (:client_lock_id, :user_id, :session_tag, :policy_k, :policy_n, :locked_at)"
+)
+# Enrollment strokes were never checked, so a lock says nothing about them; a labelled stroke's
+# swiper is already known. Neither is touched.
+MARK_LOCKED_SESSION = text(
+    "UPDATE strokes SET lock_id = :lock_id, excluded_reason = 'locked-session' "
+    "WHERE user_id = :user_id AND session_tag = :session_tag AND capture_mode = 'verification' "
+    "AND swiper_label IS NULL AND excluded_reason IS NULL"
 )
 SELECT_CURRENT_METRICS = text(
     "SELECT version_id, trained_at, algorithm, user_count, accuracy, false_accept_rate, "
@@ -166,9 +187,19 @@ def insert_stroke(conn: Connection, user_id: int, stroke: dict) -> int:
         "started_at": to_datetime(stroke["startTime"]),
         "ended_at": to_datetime(stroke["endTime"]),
         "device_model": stroke.get("deviceModel"),
+        "session_tag": stroke.get("sessionTag"),
+        "swiper_label": stroke.get("swiperLabel"),
+        "capture_mode": stroke.get("captureMode"),
+        "excluded_reason": stroke.get("excludedReason"),
         **_feature_params(stroke["features"]),
     }
     return int(conn.execute(INSERT_STROKE, params).lastrowid)
+
+
+def session_owner_label(conn: Connection, user_id: int, session_tag: str) -> Optional[str]:
+    """The first swiper label stored for this user's session, in upload order (D13)."""
+    return conn.execute(SESSION_OWNER_LABEL,
+                        {"user_id": user_id, "session_tag": session_tag}).scalar_one_or_none()
 
 
 def update_stroke(conn: Connection, stroke_id: int, stroke: dict) -> None:
@@ -228,6 +259,31 @@ def insert_model_version(conn: Connection, version: dict, make_current: bool) ->
 
 def insert_auth_event(conn: Connection, event: dict) -> None:
     conn.execute(INSERT_AUTH_EVENT, event)
+
+
+# ---------------------------------------------------------------- session locks (D13)
+
+def find_lock(conn: Connection, client_lock_id: str) -> Optional[dict]:
+    row = conn.execute(SELECT_LOCK, {"client_lock_id": client_lock_id}).first()
+    return None if row is None else dict(row._mapping)
+
+
+def insert_lock(conn: Connection, user_id: int, report: dict) -> int:
+    return int(conn.execute(INSERT_LOCK, {
+        "client_lock_id": report["clientLockId"],
+        "user_id": user_id,
+        "session_tag": report["sessionTag"],
+        "policy_k": report["k"],
+        "policy_n": report["n"],
+        "locked_at": to_datetime(report["lockedAt"]),
+    }).lastrowid)
+
+
+def mark_locked_session(conn: Connection, user_id: int, lock_id: int, session_tag: str) -> int:
+    """Exclude the locked session's unlabelled verification strokes; returns how many."""
+    return conn.execute(MARK_LOCKED_SESSION, {
+        "lock_id": lock_id, "user_id": user_id, "session_tag": session_tag,
+    }).rowcount
 
 
 # ---------------------------------------------------------------- lock-policy replay

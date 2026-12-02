@@ -10,6 +10,7 @@
 --     the new columns is rejected, which protects training and the baseline (Req 10.6).
 --   * A client stroke ID is stored once, which makes uploads idempotent (SDD 5.2).
 --   * At most one model version is current (SDD 6.1).
+--   * A stroke excluded from training says why (docs/decisions.md D13).
 --
 -- Feature columns follow FEATURE_ORDER: the property order of FeatureVector in
 -- api/openapi.yaml, converted to snake_case. tests/test_contract.py checks this.
@@ -43,6 +44,27 @@ INSERT INTO use_cases (name, description) VALUES
     ('swipe-game',       'Swipe across moving targets');
 
 -- ---------------------------------------------------------------------------
+-- session_locks (D13): one row per lock the app reports. The session's verification
+-- strokes point here and are excluded from training and the count.
+-- ---------------------------------------------------------------------------
+CREATE TABLE session_locks (
+    lock_id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    client_lock_id  CHAR(36)    CHARACTER SET ascii NOT NULL COMMENT 'UUID from the device; the idempotency key',
+    user_id         INT         NOT NULL,
+    session_tag     VARCHAR(64) NOT NULL,
+    policy_k        TINYINT UNSIGNED NOT NULL,
+    policy_n        TINYINT UNSIGNED NOT NULL,
+    locked_at       DATETIME(3) NOT NULL COMMENT 'UTC, device clock',
+    received_at     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT 'UTC, server clock',
+    PRIMARY KEY (lock_id),
+    UNIQUE KEY uq_session_locks_client_lock_id (client_lock_id),
+    KEY idx_session_locks_user (user_id, locked_at),
+    CONSTRAINT fk_session_locks_user FOREIGN KEY (user_id)
+        REFERENCES users (user_id) ON DELETE CASCADE,
+    CONSTRAINT chk_session_locks_policy CHECK (policy_k >= 1 AND policy_k <= policy_n AND policy_n <= 50)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
 -- strokes (Req 5.4.2.2): one gesture, one column per feature
 -- ---------------------------------------------------------------------------
 CREATE TABLE strokes (
@@ -56,6 +78,12 @@ CREATE TABLE strokes (
     received_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT 'UTC, server clock',
     device_model      VARCHAR(64) NULL,
     is_legacy         BOOLEAN     NOT NULL DEFAULT FALSE,
+    session_tag       VARCHAR(64) NULL COMMENT 'Login session the stroke was captured in (D13)',
+    swiper_label      VARCHAR(64) NULL COMMENT 'Evaluation sessions only (D13)',
+    capture_mode      ENUM('enrollment', 'verification') NULL COMMENT 'The app''s mode at capture (D13)',
+    excluded_reason   ENUM('other-swiper', 'locked-session') NULL
+                      COMMENT 'Set: kept for the record, not used for training or the count (D13)',
+    lock_id           BIGINT UNSIGNED NULL COMMENT 'The lock of the session this stroke was verified in (D13)',
 
     -- The 30 features, in FEATURE_ORDER (Req 3.4.1.3.1–30). Units: px, ms, px/ms, px/ms², rad.
     start_x                        DOUBLE NULL,  --  1  Phase 1
@@ -95,11 +123,15 @@ CREATE TABLE strokes (
     -- Login count, per-user fetch, trainer per use case (Req 5.4.5)
     KEY idx_strokes_user_legacy_use_case (user_id, is_legacy, use_case),
     KEY idx_strokes_use_case (use_case),
+    -- Owner label of a session (D13)
+    KEY idx_strokes_session (user_id, session_tag),
 
     CONSTRAINT fk_strokes_user FOREIGN KEY (user_id)
         REFERENCES users (user_id) ON DELETE CASCADE,
     CONSTRAINT fk_strokes_use_case FOREIGN KEY (use_case)
         REFERENCES use_cases (name) ON UPDATE CASCADE,
+    CONSTRAINT fk_strokes_lock FOREIGN KEY (lock_id)
+        REFERENCES session_locks (lock_id) ON DELETE SET NULL,
 
     CONSTRAINT chk_strokes_times CHECK (ended_at >= started_at),
 

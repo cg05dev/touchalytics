@@ -17,6 +17,7 @@ import com.project.touchalytics.features.ExtractionResult;
 import com.project.touchalytics.features.FeatureName;
 import com.project.touchalytics.features.StrokeFeatureExtractor;
 import com.project.touchalytics.features.StrokePoint;
+import com.project.touchalytics.session.AuthPolicy;
 
 import org.junit.Test;
 
@@ -112,13 +113,41 @@ public class StrokePayloadTest {
         assertEquals(3, auth.get("clientSequence").getAsLong());
     }
 
+    private static final String TAG = "0b6e2f9a-1c3d-4e5f-8a7b-6c5d4e3f2a1b";
+
+    @Test
+    public void sessionFieldsAreSentOnlyWhenPresent() {
+        CapturedStroke s = sampleStroke();
+        JsonObject both = StrokePayload.strokeInput(s, extract(s).features(), ID, null, TAG, "amy", StrokePayload.VERIFICATION);
+        assertEquals(TAG, both.get("sessionTag").getAsString());
+        assertEquals("amy", both.get("swiperLabel").getAsString());
+        assertEquals("verification", both.get("captureMode").getAsString());
+        JsonObject none = StrokePayload.strokeInput(s, extract(s).features(), ID, null, TAG, "", null);
+        assertFalse(none.has("swiperLabel"));  // the contract has no empty label
+        assertFalse(none.has("captureMode"));
+        assertFalse(sampleInput(null).has("sessionTag"));
+    }
+
+    @Test
+    public void lockReportNamesTheSessionAndPolicy() {
+        JsonObject body = StrokePayload.lockReport("c1", TAG, new AuthPolicy(3, 5), 42L);
+        assertEquals(3, body.get("k").getAsInt());
+        assertEquals(5, body.get("n").getAsInt());
+        assertEquals(42L, body.get("lockedAt").getAsLong());
+        assertEquals(TAG, body.get("sessionTag").getAsString());
+    }
+
     @Test
     public void matchesTheGoldenFileTheServiceValidates() throws Exception {
         JsonObject actual = new JsonObject();
         JsonObject input = sampleInput("Pixel 8");
         actual.add("strokeInput", input);
         actual.add("authenticationRequest", ApiModels.authenticationRequest(
-                input.getAsJsonObject("features"), ID, "0b6e2f9a-1c3d-4e5f-8a7b-6c5d4e3f2a1b", 0));
+                input.getAsJsonObject("features"), ID, TAG, 0));
+        CapturedStroke s = sampleStroke();
+        actual.add("sessionStrokeInput", StrokePayload.strokeInput(s, extract(s).features(), ID, "Pixel 8", TAG, "amy", StrokePayload.VERIFICATION));
+        actual.add("lockReport", StrokePayload.lockReport("5f0c7a2e-8b1d-4c3e-9f6a-2d4b8e1c7a90", TAG,
+                new AuthPolicy(5, 8), 1764201600000L));
 
         JsonElement expected;
         try (InputStream in = getClass().getClassLoader().getResourceAsStream("stroke-input-golden.json")) {

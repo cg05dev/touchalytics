@@ -90,7 +90,11 @@ paths:
       summary: Stored stroke count and the enrollment threshold — Req 6.4.1.4, 4.4.3
       description: |
         Counts Phase 2 (non-legacy) strokes only, so a migrated Phase 1 user re-enrolls
-        (SDD 11.2). The app derives its mode from this: count < required → enrollment.
+        (SDD 11.2). Strokes excluded from training are not counted either: another swiper's
+        strokes and the verification strokes of a locked session (docs/decisions.md D13). The
+        count can therefore drop after a lock, but not below `required`: only strokes captured
+        after the user reached it are excluded (Req 8.4.3.3). The app derives its mode from this:
+        count < required → enrollment.
       responses:
         "200":
           description: Count
@@ -180,7 +184,8 @@ paths:
       description: |
         Used to store recomputed features after an extractor formula fix (Req 3.1). The body is
         the same as an insert; `clientStrokeId` must match the stored stroke (it cannot move a
-        stroke to another key). The owning user cannot change. Legacy (migrated Phase 1)
+        stroke to another key). The owning user cannot change, and the stored `sessionTag`,
+        `swiperLabel`, `captureMode` and exclusion are kept whatever the body says. Legacy (migrated Phase 1)
         strokes have no raw points and cannot be updated: 409.
       requestBody:
         required: true
@@ -196,6 +201,40 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /users/{userId}/locks:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [authentication]
+      operationId: reportLock
+      summary: Record a session lock and exclude its verification strokes from training — D13
+      description: |
+        Sent by the app when continuous authentication locks a session (Req 8.4.3), through
+        the same queue as strokes, so the session's strokes are already stored. The user's
+        unlabelled strokes with this `sessionTag` and `captureMode: verification` are kept but
+        marked `locked-session`: the trainer and the count skip them, because an impostor may
+        have made any of them. Enrollment and labelled strokes are unchanged. `clientLockId` is an idempotency key: a repeat returns 200 and
+        changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LockReport" }
+      responses:
+        "201":
+          description: Lock recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LockRecorded" }
+        "200":
+          description: Already recorded (same clientLockId); nothing was changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LockRecorded" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
 
   /authenticate/{userId}:
@@ -434,6 +473,25 @@ components:
           description: |
             Optional Build.MODEL. Lets the evaluation separate emulator strokes (constant
             pressure) from real-finger strokes (Req 7.2.4).
+        sessionTag:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The login session the stroke was captured in; the same tag as its auth events (D13).
+        swiperLabel:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            Evaluation sessions only: who is swiping. The first label stored for a session is
+            its owner; a stroke with another label is stored but excluded from training and
+            the count (D13). Omit it in normal use.
+        captureMode:
+          type: string
+          enum: [enrollment, verification]
+          description: |
+            The app's mode when the stroke was captured (D13). A lock excludes its session's
+            verification strokes.
         features: { $ref: "#/components/schemas/FeatureVector" }
         points:
           type: array
@@ -465,6 +523,10 @@ components:
         isLegacy:
           type: boolean
           description: Migrated Phase 1 row. Its 19 Phase 2-only features are null (Req 5.4.6.1).
+        excludedReason:
+          type: [string, "null"]
+          enum: [other-swiper, locked-session, null]
+          description: Why the stroke is not used for training or the count (D13); null if it is.
         features:
           type: object
           description: |
@@ -475,6 +537,31 @@ components:
           type: array
           description: Present only when includePoints=true.
           items: { $ref: "#/components/schemas/TouchPoint" }
+
+    LockReport:
+      type: object
+      additionalProperties: false
+      required: [clientLockId, sessionTag, k, n, lockedAt]
+      properties:
+        clientLockId:
+          type: string
+          format: uuid
+          description: Generated on the device when the lock is queued; the idempotency key.
+        sessionTag: { type: string, minLength: 1, maxLength: 64 }
+        k: { type: integer, minimum: 1, maximum: 50, description: Mismatches that locked (Req 8.4.3). }
+        n: { type: integer, minimum: 1, maximum: 50, description: Window size; k <= n. }
+        lockedAt: { $ref: "#/components/schemas/EpochMillis" }
+
+    LockRecorded:
+      type: object
+      required: [lockId, excludedStrokes]
+      properties:
+        lockId: { type: integer, format: int64, minimum: 1 }
+        excludedStrokes:
+          type: integer
+          minimum: 0
+          description: |
+            Strokes this report excluded from training; 0 for a repeat.
 
     AuthenticationRequest:
       type: object
@@ -584,11 +671,19 @@ components:
                 description: The user's non-legacy stroke count.
         excludedRows:
           type: object
-          required: [legacy, incomplete]
-          description: Rows excluded from Phase 2 training (Req 7.4.2).
+          required: [legacy, incomplete, otherSwiper, lockedSession]
+          description: Rows excluded from Phase 2 training (Req 7.4.2, D13).
           properties:
             legacy: { type: integer, minimum: 0 }
             incomplete: { type: integer, minimum: 0 }
+            otherSwiper:
+              type: integer
+              minimum: 0
+              description: Strokes from someone other than the session's owner (D13).
+            lockedSession:
+              type: integer
+              minimum: 0
+              description: Verification strokes of a locked session (D13).
 
     FeatureVector:
       type: object

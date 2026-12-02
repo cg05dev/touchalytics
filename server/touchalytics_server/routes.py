@@ -13,7 +13,7 @@ from flask import Blueprint, current_app, jsonify, request
 from . import services
 from .errors import Unauthorized
 from .schemas import (
-    STROKE_ID_MAX, USER_ID_MAX, AuthenticationRequest, StrokeInput, UserRegistration, parse_body,
+    STROKE_ID_MAX, USER_ID_MAX, AuthenticationRequest, LockReport, StrokeInput, UserRegistration, parse_body,
     parse_bool, parse_positive_id, parse_use_case,
 )
 
@@ -55,6 +55,14 @@ def insert_stroke(user_id: str):
     uid = _user_id(user_id)
     body = parse_body(StrokeInput, request.get_data())
     result, created = services.insert_stroke(_engine(), uid, body.model_dump(mode="json"))
+    return jsonify(result), 201 if created else 200
+
+
+@api.post("/users/<user_id>/locks")
+def report_lock(user_id: str):
+    uid = _user_id(user_id)
+    body = parse_body(LockReport, request.get_data())
+    result, created = services.report_lock(_engine(), uid, body.model_dump(mode="json"))
     return jsonify(result), 201 if created else 200
 
 

@@ -74,7 +74,8 @@ def test_all_tables_exist(db):
     with db.cursor() as cur:
         cur.execute("SHOW TABLES")
         tables = {row[0] for row in cur.fetchall()}
-    assert tables == {"users", "use_cases", "strokes", "touch_points", "model_versions", "auth_events"}
+    assert tables == {"users", "use_cases", "strokes", "touch_points", "model_versions", "auth_events",
+                      "session_locks"}
 
 
 def test_use_cases_are_seeded(db):
