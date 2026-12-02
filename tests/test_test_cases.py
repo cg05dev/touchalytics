@@ -90,3 +90,9 @@ def test_dependency_order_is_acyclic_and_complete(build_spec_module):
 def test_pdf_builds(build_spec_module, tmp_path):
     out = build_spec_module.build(tmp_path / "spec.pdf")
     assert out.stat().st_size > 50_000
+
+
+def test_tests_cite_only_cases_that_exist():
+    files = [*(ROOT / "tests").rglob("*.py"), *(ROOT / "android/app/src/test").rglob("*.java")]
+    cited = {(p.name, i) for p in files for i in re.findall(r"TC-[A-Z]+-\d{2}", p.read_text(encoding="utf-8"))}
+    assert cited and sorted(c for c in cited if c[1] not in CASE_IDS) == []

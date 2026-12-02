@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
-/** The status strip (Req 4.4.6, TC-DL-05). */
+/** The status strip (Req 4.4.6, TC-SC-09). */
 public class SessionStatusTest {
     @Test
     public void enrollmentShowsTheCountAgainstTheRequiredCount() {

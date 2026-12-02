@@ -7,6 +7,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.google.gson.Gson;
+import com.project.touchalytics.api.ApiModels;
+
 import org.junit.Test;
 
 /** The session controller (TC-CA-02, Req 8.4.2.2, 8.4.3, 8.4.4). */
@@ -14,6 +17,17 @@ public class AuthSessionTest {
 
     private static boolean feed(AuthSession s, AuthSession.Result r) {
         return s.onResult(s.next(), r);
+    }
+
+    /** TC-ML-07 (a): the service's answer for a single enrolled user enters the window. */
+    @Test
+    public void aServiceAnswerEntersTheWindow() {
+        ApiModels.AuthenticationResult body = new Gson().fromJson(
+                "{\"match\":true,\"modelVersion\":1}", ApiModels.AuthenticationResult.class);
+        AuthSession s = new AuthSession(AuthPolicy.defaults());
+        feed(s, body.match ? MATCH : MISMATCH);
+        assertEquals(1, s.matches());
+        assertEquals("M", s.window());
     }
 
     @Test

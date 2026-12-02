@@ -9,7 +9,7 @@ import com.project.touchalytics.features.StrokePoint;
 
 import org.junit.Test;
 
-/** SwipeCapture's stroke assembly (SDD 3.1, TC-SC-01). */
+/** SwipeCapture's stroke assembly (SDD 3.1, TC-SC-04). */
 public class StrokeRecorderTest {
     private static StrokePoint at(double t) {
         return new StrokePoint(t, 2 * t, t, 0.5, 0.1, 0);

@@ -9,8 +9,12 @@ import com.project.touchalytics.capture.CapturedStroke;
 import com.project.touchalytics.capture.StrokeRecorder;
 import com.project.touchalytics.features.StrokePoint;
 
+import com.google.gson.JsonObject;
+
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.OptionalDouble;
 
 /** The stroke flow of SDD 5.1: drop, or build an upload; feature 28 across strokes. */
@@ -54,6 +58,36 @@ public class StrokeProcessorTest {
     public void restoredStateContinuesTheSession() {
         StrokeProcessor p = new StrokeProcessor(OptionalDouble.of(900));
         assertEquals(100, interStrokeTime(p.process(swipe(1000, 8), "id", null)), 0);
+    }
+
+    /** TC-FX-05: fixture F1 through the recorder and processor once per use case. */
+    @Test
+    public void theSamePointsGiveTheSameUploadInEveryUseCase() {
+        double[][] f1 = {{100, 200, 1000, 0.50, 0.10, 0.0}, {130, 240, 1010, 0.60, 0.12, 0.1},
+                {130, 240, 1010, 0.99, 0.99, 0.9}, {190, 300, 1020, 0.70, 0.14, 0.2}, {250, 400, 1040, 0.65, 0.13, 0.3}};
+        List<JsonObject> uploads = new ArrayList<>();
+        for (String useCase : new String[]{"news", "image-comparison", "swipe-game"}) {
+            StrokeRecorder r = new StrokeRecorder();
+            CapturedStroke s = null;
+            for (int i = 0; i < f1.length; i++) {
+                StrokePoint pt = new StrokePoint(f1[i][0], f1[i][1], f1[i][2], f1[i][3], f1[i][4], f1[i][5]);
+                if (i == 0) {
+                    r.down(pt, useCase, 0, 0);
+                } else if (i < f1.length - 1) {
+                    r.move(pt);
+                } else {
+                    s = r.up(pt);
+                }
+            }
+            StrokeProcessor.Outcome o = new StrokeProcessor(OptionalDouble.of(600)).process(s, "id", "Pixel");
+            assertTrue(o.accepted);
+            assertEquals(400, interStrokeTime(o), 0);
+            JsonObject upload = o.strokeInput.deepCopy();
+            assertEquals(useCase, upload.remove("useCase").getAsString());
+            uploads.add(upload);
+        }
+        assertEquals(uploads.get(0), uploads.get(1));  // only useCase differs
+        assertEquals(uploads.get(0), uploads.get(2));
     }
 
     @Test
