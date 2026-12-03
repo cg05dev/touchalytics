@@ -1,7 +1,7 @@
 {
   "strokeInput": {
     "clientStrokeId": "3f2b8c1e-5d4a-4e6b-9c7d-1a2b3c4d5e6f",
-    "useCase": "image-comparison",
+    "useCase": "swipe-game",
     "startTime": 1767225600000,
     "endTime": 1767225600064,
     "deviceModel": "Pixel 8",
@@ -151,7 +151,7 @@
   },
   "sessionStrokeInput": {
     "clientStrokeId": "3f2b8c1e-5d4a-4e6b-9c7d-1a2b3c4d5e6f",
-    "useCase": "image-comparison",
+    "useCase": "swipe-game",
     "startTime": 1767225600000,
     "endTime": 1767225600064,
     "deviceModel": "Pixel 8",

@@ -127,4 +127,4 @@ def test_seeded_use_cases_match_contract_examples():
     sql = load_schema_sql()
     seeded = re.findall(r"^\s+\('([a-z0-9-]+)',", sql, re.MULTILINE)
     examples = load_openapi()["components"]["schemas"]["UseCaseName"]["examples"]
-    assert seeded == examples == ["news", "image-comparison", "swipe-game"]
+    assert seeded == examples == ["news", "swipe-game"]

@@ -90,7 +90,8 @@ paths:
       summary: Stored stroke count and the enrollment threshold — Req 6.4.1.4, 4.4.3
       description: |
         Counts Phase 2 (non-legacy) strokes only, so a migrated Phase 1 user re-enrolls
-        (SDD 11.2). Strokes excluded from training are not counted either: another swiper's
+        (SDD 11.2). Each use case counts at most `perUseCaseMax` strokes, so enrollment needs
+        every use case (docs/decisions.md D14). Strokes excluded from training are not counted either: another swiper's
         strokes and the verification strokes of a locked session (docs/decisions.md D13). The
         count can therefore drop after a lock, but not below `required`: only strokes captured
         after the user reached it are excluded (Req 8.4.3.3). The app derives its mode from this:
@@ -101,7 +102,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StrokeCount" }
-              example: { userId: 12, count: 47, required: 50 }
+              example: { userId: 12, count: 36, required: 50, perUseCaseMax: 25,
+                         byUseCase: { news: 30, swipe-game: 11 } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
 
@@ -412,24 +414,37 @@ components:
 
     StrokeCount:
       type: object
-      required: [userId, count, required]
+      required: [userId, count, required, perUseCaseMax, byUseCase]
       properties:
         userId: { $ref: "#/components/schemas/UserIdValue" }
         count:
           type: integer
           minimum: 0
-          description: Stored Phase 2 (non-legacy) strokes for this user.
+          description: |
+            Strokes counted toward enrollment: the user's usable strokes (Phase 2, not excluded
+            by D13), at most `perUseCaseMax` from each use case (D14).
         required:
           type: integer
           description: ENROLL_MIN, the stroke count needed to leave enrollment (50).
+        perUseCaseMax:
+          type: integer
+          minimum: 1
+          description: |
+            The most strokes one use case counts toward `required`: ceil(50 / U) for U registered
+            use cases, so 25 with news and swipe-game (D14).
+        byUseCase:
+          type: object
+          description: Every registered use case with the user's usable strokes in it, including 0.
+          additionalProperties: { type: integer, minimum: 0 }
 
     UseCaseName:
       type: string
       pattern: "^[a-z][a-z0-9-]{1,31}$"
       description: |
-        Registered use case (Req 2.4.4.1): `news`, `image-comparison`, `swipe-game`, or a name
-        added later to the `use_cases` table. Unregistered names return 400.
-      examples: [news, image-comparison, swipe-game]
+        Registered use case (Req 2.4.4.1): `news`, `swipe-game`, or a name added later to the
+        `use_cases` table. Unregistered names return 400. `image-comparison` was dropped
+        (docs/decisions.md D15).
+      examples: [news, swipe-game]
 
     EpochMillis:
       type: integer

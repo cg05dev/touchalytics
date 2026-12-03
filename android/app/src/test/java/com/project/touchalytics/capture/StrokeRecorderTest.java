@@ -61,10 +61,10 @@ public class StrokeRecorderTest {
         StrokeRecorder r = new StrokeRecorder();
         r.down(at(0), "news", 0, 0);
         r.move(at(8));
-        r.down(at(100), "image-comparison", 0, 0);
+        r.down(at(100), "swipe-game", 0, 0);
         CapturedStroke s = r.up(at(108));
         assertEquals(2, s.points().size());
-        assertEquals("image-comparison", s.useCase());
+        assertEquals("swipe-game", s.useCase());
     }
 
     @Test(expected = UnsupportedOperationException.class)

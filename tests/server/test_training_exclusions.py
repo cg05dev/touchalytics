@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from conftest import START_TIME, add_strokes, assert_error, conforms, make_stroke, query, register
+from conftest import START_TIME, USE_CASES, add_strokes, assert_error, conforms, make_stroke, query, register
 
 from touchalytics_server import trainer
 
@@ -11,6 +11,7 @@ TAG = "session-1"
 
 
 def upload(client, user_id, i, label=None, tag=TAG, **extra):
+    extra.setdefault("useCase", USE_CASES[i % len(USE_CASES)])  # spread over the use cases, as D14 requires
     body = make_stroke(startTime=START_TIME + 1000 * i, endTime=START_TIME + 1000 * i + 40, **extra)
     if tag is not None:
         body["sessionTag"] = tag
@@ -162,7 +163,7 @@ def test_a_lock_never_takes_an_enrolled_user_back_to_enrollment(client):
     for i in range(50, 58):
         verified(client, 12, i)
     report(client, 12)
-    assert client.get("/users/12/count").get_json() == {"userId": 12, "count": 50, "required": 50}
+    assert count(client, 12) == 50
 
 
 def test_a_repeated_report_changes_nothing(client, sql):
@@ -231,6 +232,6 @@ def test_the_trainer_skips_excluded_strokes(client, engine, sql):
         verified(client, 12, i, tag="s2")
     report(client, 12, sessionTag="s2")
     ds = trainer.load_dataset(engine, enroll_min=50)
-    assert len(ds.stroke_ids) == 53
+    assert len(ds.stroke_ids) == 53  # every usable stroke trains
     assert ds.excluded_rows == {"legacy": 0, "incomplete": 0, "otherSwiper": len(other), "lockedSession": 4}
-    assert count(client, 12) == 53
+    assert count(client, 12) == 50  # 27 news and 26 swipe-game each count 25 (D14)

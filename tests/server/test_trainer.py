@@ -141,7 +141,7 @@ def test_report_has_phase2_baseline_and_use_cases(engine, sql, model_dir, rng):
     summary, _ = trainer.train(engine, model_dir, CONFIG)
     for key in ("phase2", "baseline", "baselineScaled"):
         assert set(summary[key]) == {"accuracy", "falseAcceptRate", "falseRejectRate"}
-    assert [u["useCase"] for u in summary["byUseCase"]] == ["image-comparison", "news", "swipe-game"]
+    assert [u["useCase"] for u in summary["byUseCase"]] == ["news", "swipe-game"]
     assert sum(u["testSamples"] for u in summary["byUseCase"]) == summary["testSampleCount"]
 
 

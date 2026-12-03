@@ -62,7 +62,7 @@ fixtures:
     text: "A `StrokeInput` JSON body: new UUID `clientStrokeId`, `useCase` swipe-game, `startTime` 1793030400000, `endTime` +40 ms, `features` = the F1 values, `points` = F1's four cleaned points with t = 0, 10, 20, 40."
   - id: F3
     name: Training dataset
-    text: "Generated with seed 42. Users 1–10 each have 60 Phase 2 strokes, split evenly over the three use cases and drawn from separate per-user distributions. User 40 has 40 Phase 2 strokes. User 41 has 50 legacy rows only. User 42 has 50 legacy rows and 55 Phase 2 strokes."
+    text: "Generated with seed 42. Users 1–10 each have 60 Phase 2 strokes, split evenly over the two use cases and drawn from separate per-user distributions. User 40 has 40 Phase 2 strokes. User 41 has 50 legacy rows only. User 42 has 50 legacy rows and 55 Phase 2 strokes."
   - id: F4
     name: Synthetic Phase 1 export
     text: "JSON in the Firebase Realtime Database export shape: users \"201\" and \"202\" with 50 records each (the 11 Phase 1 keys plus `userID`), keyed by Firebase push IDs. No real user data."
@@ -71,7 +71,7 @@ fixtures:
     text: "50 users × 2,000 strokes = 100,000 strokes with 30 points each (3,000,000 `touch_points` rows), generated. This is the volume Req 9.2.1 names."
   - id: F6
     name: Recorded evaluation sessions
-    text: "Real strokes on the evaluation phone (E4): at least 5 participants with at least 80 strokes each across all three use cases. Plus at least 10 handoff sessions, in which the genuine user swipes at least 10 times and an impostor then swipes at least 15 times, with the swiper label recorded."
+    text: "Real strokes on the evaluation phone (E4): at least 5 participants with at least 80 strokes each across both use cases. Plus at least 10 handoff sessions, in which the genuine user swipes at least 10 times and an impostor then swipes at least 15 times, with the swiper label recorded."
   - id: F7
     name: Injection strings
     text: "Five strings: (1) `12 OR 1=1`  (2) `12;DROP TABLE strokes`  (3) `1); DELETE FROM users; --`  (4) `news' OR '1'='1`  (5) `1 UNION SELECT 1`"
@@ -90,26 +90,24 @@ sections:
 cases:
   # ---------------------------------------------------------------- §2 Use cases
   - id: TC-UC-01
-    title: The selector offers news, image comparison, and the swipe game
+    title: The selector offers news and the swipe game
     priority: P2
     level: System
     method: Manual
     environment: E3
     status: Planned
-    requirements: ["2.4.1", "2.4.1.1", "2.4.1.2", "2.4.1.3", "2.4.3"]
+    requirements: ["2.4.1", "2.4.1.2", "2.4.1.3", "2.4.3"]
     dependency: "TC-SC-02 (login works). Service and MySQL running."
-    input: "User ID 12, any stored count. The use-case registry holds news, image-comparison, and swipe-game."
+    input: "User ID 12, any stored count. The use-case registry holds news and swipe-game (decision D15)."
     steps:
       - Log in as 12.
       - Before swiping, open the use-case selector in the toolbar.
       - Choose News and scroll with three vertical swipes.
-      - Choose Image Comparison and swipe left and right twice.
       - Choose Swipe Game and swipe across at least three moving targets.
       - Reopen the selector and switch back to News.
     expected:
-      - No stroke is captured until a use case is chosen. The selector lists exactly the three use cases.
+      - No stroke is captured until a use case is chosen. The selector lists exactly News and Swipe game.
       - News loads the WebView and scrolls, as in Phase 1.
-      - Image Comparison moves to the next or previous image pair on each horizontal swipe.
       - Swipe Game shows moving targets, and a swipe that crosses a target registers a hit.
       - The use case can be changed in the middle of a session.
 
@@ -121,18 +119,18 @@ cases:
     environment: E3
     status: Planned
     requirements: ["2.4.3", "2.4.3.1", "2.4.4", "2.4.4.1", "2.4.5.1"]
-    dependency: "TC-UC-01. User 12 seeded with 40 Phase 2 strokes. User 13 seeded with 60 strokes and present in the current model."
+    dependency: "TC-UC-01. User 12 seeded with 40 Phase 2 strokes, 20 in each use case. User 13 seeded with 60 strokes and present in the current model."
     input: "Users 12 (enrollment, 40 strokes) and 13 (verification). Four swipes for user 12; four for user 13."
     steps:
-      - "Log in as 12. Choose Image Comparison and make 2 swipes."
+      - "Log in as 12. Choose News and make 2 swipes."
       - "Switch to Swipe Game and make 2 swipes."
       - "Run `SELECT use_case, COUNT(*) FROM strokes WHERE user_id = 12 AND is_legacy = FALSE GROUP BY use_case`."
       - "Log in as 13. Choose News and make 3 swipes; note the Match and No match counters."
-      - "Switch to Image Comparison and make 1 swipe."
+      - "Switch to Swipe Game and make 1 swipe."
     expected:
       - "The status strip names the active use case in every screen."
-      - "User 12's count goes 40 → 41 → 42 → 43 → 44 with no reset at the switch. The two new image-comparison rows precede the two new swipe-game rows."
-      - "Every stored `use_case` is one of news, image-comparison, or swipe-game."
+      - "User 12's count goes 40 → 41 → 42 → 43 → 44 with no reset at the switch. The two new news rows precede the two new swipe-game rows."
+      - "Every stored `use_case` is news or swipe-game."
       - "For user 13 the counters and the authentication window carry across the switch: after the 4th swipe they equal the values after the 3rd plus one result."
 
   - id: TC-UC-03
@@ -284,10 +282,10 @@ cases:
     status: Partially implemented
     requirements: ["3.4.4", "10.1", "10.2"]
     dependency: "TC-FX-01, TC-UC-03."
-    input: "F1's raw points delivered three times through `StrokeSink`, tagged news, image-comparison, and swipe-game, with the same previous-stroke time."
+    input: "F1's raw points delivered three times through `StrokeSink`, tagged news and swipe-game, with the same previous-stroke time."
     steps:
-      - Deliver the three strokes.
-      - Compare the three queued payloads.
+      - Deliver the two strokes.
+      - Compare the two queued payloads.
     expected:
       - "The three feature vectors are identical. Only `useCase` differs."
       - "No use-case class contains feature code (confirmed by TC-UC-03)."
@@ -690,13 +688,13 @@ cases:
     status: Implemented
     requirements: ["6.4.1.3", "2.4.4.2"]
     dependency: TC-API-02.
-    input: "User 12 with 3 news, 2 image-comparison, and 1 swipe-game Phase 2 strokes, plus 2 legacy rows. User 13 with 5 strokes."
+    input: "User 12 with 3 news and 2 swipe-game Phase 2 strokes, plus 2 legacy rows. User 13 with 5 strokes."
     steps:
-      - "GET with no parameters, then with `useCase=image-comparison`, `includeLegacy=true`, `includePoints=true`, and `useCase=chess`."
+      - "GET with no parameters, then with `useCase=swipe-game`, `includeLegacy=true`, `includePoints=true`, and `useCase=chess`."
       - "GET `/users/999/strokes`."
     expected:
-      - "No parameters: 6 strokes, all user 12's, oldest first, with no points field."
-      - "`image-comparison`: exactly 2 strokes. `includeLegacy`: 8 strokes; legacy rows have `isLegacy` true and 19 null features."
+      - "No parameters: 5 strokes, all user 12's, oldest first, with no points field."
+      - "`swipe-game`: exactly 2 strokes. `includeLegacy`: 7 strokes; legacy rows have `isLegacy` true and 19 null features."
       - "`includePoints`: every stroke carries its points in `seq` order."
       - "`chess`: 400 naming `useCase`. User 999: 404."
 
@@ -709,12 +707,13 @@ cases:
     status: Implemented
     requirements: ["6.4.1.4", "4.4.3", "10.3"]
     dependency: TC-API-02.
-    input: "User 12 with 47 Phase 2 strokes and 30 legacy rows; user 77 registered with no strokes; user 999 absent."
+    input: "User 12 with 47 Phase 2 strokes (25 news, 22 swipe-game) and 30 legacy rows; user 77 registered with no strokes; user 999 absent. Then 5 more news strokes for user 12 (decision D14)."
     steps:
       - GET the count for 12, 77, and 999.
     expected:
       - "12 returns `userId` 12, `count` 47, and `required` 50. Legacy rows are not counted (SDD 11.2)."
       - "77 returns `count` 0. 999 returns 404."
+      - "After the 5 extra news strokes, user 12 still has `count` 47: news already counts its maximum of 25 (`perUseCaseMax`), and `byUseCase` shows news 30."
 
   - id: TC-API-06
     title: PUT /strokes/{id} replaces a stroke's features and points
@@ -856,14 +855,14 @@ cases:
     status: Implemented
     requirements: ["7.4.5.2", "7.4.5.3", "2.4.4.2", "9.8.1"]
     dependency: TC-ML-02.
-    input: "F3, whose strokes span all three use cases."
+    input: "F3, whose strokes span both use cases."
     steps:
       - Retrain.
       - "Read the `TrainingSummary` and the new `model_versions` row."
     expected:
       - "Both `phase2` and `baseline` metrics are present, computed on the same `testSampleCount` strokes."
       - "The baseline is KNN with k = 3, unscaled, on exactly the 11 Phase 1 features (decision D8)."
-      - "`byUseCase` lists news, image-comparison, and swipe-game, and their `testSamples` sum to `testSampleCount`."
+      - "`byUseCase` lists news and swipe-game, and their `testSamples` sum to `testSampleCount`."
 
   - id: TC-ML-04
     title: Each model version is saved and recorded, and a restart reloads it without training
@@ -1243,7 +1242,7 @@ cases:
     dependency: "All other P1 cases (Section 4) pass."
     input: "New users 21 and 22, the service and MySQL on the evaluation laptop, and no trained model yet."
     steps:
-      - User 21 logs in and enrolls 50 strokes across all three use cases.
+      - User 21 logs in and enrolls 50 strokes, 25 in each use case.
       - User 22 does the same.
       - User 21 logs in again and makes 10 verification swipes.
       - User 22 takes the phone during user 21's session and swipes until the session locks.

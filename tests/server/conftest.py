@@ -178,7 +178,7 @@ def typical_stroke(center: np.ndarray) -> np.ndarray:
     return _constrain(center[None, :])[0]
 
 
-USE_CASES = ("news", "image-comparison", "swipe-game")
+USE_CASES = ("news", "swipe-game")  # image-comparison dropped (D15)
 
 
 def add_feature_strokes(conn, user_id: int, X: np.ndarray) -> None:
@@ -186,7 +186,7 @@ def add_feature_strokes(conn, user_id: int, X: np.ndarray) -> None:
     cols = ", ".join(FEATURE_COLUMNS)
     marks = ", ".join(["%s"] * len(FEATURE_COLUMNS))
     base = datetime(2026, 11, 1)
-    rows = [(str(uuid.uuid4()), user_id, USE_CASES[i % 3], base + timedelta(seconds=i),
+    rows = [(str(uuid.uuid4()), user_id, USE_CASES[i % len(USE_CASES)], base + timedelta(seconds=i),
              base + timedelta(seconds=i, milliseconds=200), *map(float, x)) for i, x in enumerate(X)]
     with conn.cursor() as cur:
         cur.executemany(
@@ -225,11 +225,13 @@ def register(client, user_id: int) -> None:
     assert client.post("/users", json={"userId": user_id}).status_code in (200, 201)
 
 
-def add_strokes(client, user_id: int, n: int, use_case: str = "news") -> list[int]:
+def add_strokes(client, user_id: int, n: int, use_case: str | None = None) -> list[int]:
+    """n strokes in one use case, or alternating between them when none is given (so n = 50
+    enrolls the user under D14's per-use-case cap)."""
     ids = []
     for i in range(n):
         r = client.post(f"/users/{user_id}/strokes",
-                        json=make_stroke(useCase=use_case, startTime=START_TIME + 1000 * i,
+                        json=make_stroke(useCase=use_case or USE_CASES[i % len(USE_CASES)], startTime=START_TIME + 1000 * i,
                                          endTime=START_TIME + 1000 * i + 40))
         assert r.status_code == 201, r.get_json()
         ids.append(r.get_json()["strokeId"])

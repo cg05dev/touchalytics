@@ -2,7 +2,8 @@
 
 Steps, run from the CLI, from POST /model/retrain, and by the once-per-user refit:
  1. Load non-legacy strokes with all 30 features from MySQL, counting excluded rows (Req 7.4.1, 7.4.2).
- 2. Exclude users under ENROLL_MIN Phase 2 strokes, naming each and the reason (7.4.3).
+ 2. Exclude users who are not enrolled (7.4.3, balanced per use case as D14 defines), naming
+    each and the reason.
  3. Split 80/20, stratified by user, with seed 42 (7.4.5).
  4. Fit StandardScaler + IsolationForest for each user on that user's training strokes only.
  5. Fit the Phase 1 baseline (KNN, k = 3, the 11 Phase 1 features, unscaled) on the same split (7.4.5.2).
@@ -43,6 +44,7 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sqlalchemy.engine import Engine
 
+from .enrollment import enrolled_count
 from . import repository as repo
 from .features import FEATURE_COLUMNS, FEATURE_ORDER, PHASE1_FEATURES
 
@@ -87,6 +89,7 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
     with engine.connect() as conn:
         registered = repo.list_user_ids(conn)
         rows = repo.load_training_rows(conn)
+        use_cases = repo.use_case_names(conn)
 
     legacy = incomplete = 0
     excluded_strokes: dict[str, int] = defaultdict(int)
@@ -110,12 +113,16 @@ def load_dataset(engine: Engine, enroll_min: int) -> Dataset:
     kept, excluded = [], []
     for uid in registered:
         strokes = by_user.get(uid, [])
-        if len(strokes) >= enroll_min:
-            kept.extend((uid, *s) for s in strokes)
+        by_use_case = {name: 0 for name in use_cases}
+        for _, use_case, _ in strokes:
+            by_use_case[use_case] = by_use_case.get(use_case, 0) + 1
+        count = enrolled_count(by_use_case, enroll_min)  # the same number GET /count reports (D14)
+        if count >= enroll_min:
+            kept.extend((uid, *s) for s in strokes)  # every stroke trains, not only the counted ones
         elif not strokes and uid in legacy_users:
             excluded.append({"userId": uid, "reason": "legacy_only", "strokeCount": 0})
         else:
-            excluded.append({"userId": uid, "reason": "too_few_strokes", "strokeCount": len(strokes)})
+            excluded.append({"userId": uid, "reason": "too_few_strokes", "strokeCount": count})
     kept.sort(key=lambda s: s[1])  # by stroke ID, so the split depends only on the data
 
     return Dataset(

@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
+from .enrollment import enrolled_count, per_use_case_max
 from . import repository as repo
 from .errors import Conflict, ModelUnavailable, NotEnrolled, NotFound, ValidationFailed
 from .features import FEATURE_COLUMNS, FEATURE_ORDER
@@ -73,8 +74,9 @@ def register_user(engine: Engine, user_id: int) -> tuple[dict, bool]:
 def stroke_count(engine: Engine, user_id: int, enroll_min: int) -> dict:
     with engine.connect() as conn:
         _require_user(conn, user_id)
-        count = repo.count_phase2_strokes(conn, user_id)
-    return {"userId": user_id, "count": count, "required": enroll_min}
+        by_use_case = repo.usable_by_use_case(conn, user_id)
+    return {"userId": user_id, "count": enrolled_count(by_use_case, enroll_min), "required": enroll_min,
+            "perUseCaseMax": per_use_case_max(enroll_min, len(by_use_case)), "byUseCase": by_use_case}
 
 
 # ---------------------------------------------------------------- strokes
@@ -224,7 +226,7 @@ def authenticate(engine: Engine, user_id: int, request: dict, enroll_min: int, s
     """
     with engine.connect() as conn:
         _require_user(conn, user_id)
-        count = repo.count_phase2_strokes(conn, user_id)
+        count = enrolled_count(repo.usable_by_use_case(conn, user_id), enroll_min)
         current = repo.current_model(conn)
     if count < enroll_min:
         raise NotEnrolled(f"user {user_id} has {count} of the {enroll_min} strokes needed to verify")

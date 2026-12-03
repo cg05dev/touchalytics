@@ -9,7 +9,7 @@ import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
 /** The on-device database: the upload queue and the cached server count (Req 4.4.4, 4.4.5). */
-@Database(entities = {QueuedStroke.class, ServerCount.class}, version = 2, exportSchema = false)
+@Database(entities = {QueuedStroke.class, ServerCount.class}, version = 3, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase instance;
 
@@ -21,6 +21,15 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /** 2 → 3: the cached count keeps the per-use-case counts (D14). Queued strokes are kept. */
+    static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override
+        public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE server_count ADD COLUMN per_use_case_max INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE server_count ADD COLUMN by_use_case TEXT");
+        }
+    };
+
     public abstract StrokeQueueDao queue();
 
     public static AppDatabase get(Context context) {
@@ -28,7 +37,7 @@ public abstract class AppDatabase extends RoomDatabase {
             synchronized (AppDatabase.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(), AppDatabase.class,
-                            "touchalytics.db").addMigrations(MIGRATION_1_2).build();
+                            "touchalytics.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build();
                 }
             }
         }

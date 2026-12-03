@@ -71,6 +71,8 @@ flask --app 'touchalytics_server:create_app()' run --host 127.0.0.1 --port 5001
 A database loaded from an older `db/schema.sql` needs the scripts in `db/migrations/` that came
 after it, in order; a new database needs only `db/schema.sql`. Without
 `001_d13_training_exclusions.sql`, every stroke upload fails with an unknown-column error.
+Without `002_d15_drop_image_comparison.sql`, enrollment needs 17 strokes in a use case the app
+no longer offers, so no one can enroll (decisions D14, D15).
 
 Keep it bound to `127.0.0.1` with debug off. `TOUCHALYTICS_ENROLL_MIN` (default 50) and
 `TOUCHALYTICS_MODEL_DIR` are optional. `python -m touchalytics_server.trainer` trains a model by
