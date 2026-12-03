@@ -1,0 +1,367 @@
+# Touchalytics Phase 2: test results (source of docs/test-results-report.pdf).
+# Build:  python docs/test-cases/collect_results.py --commit <sha>   then   python docs/test-cases/build_results.py
+#
+# One entry per case in test-cases.yaml. Verdicts:
+#   Pass           every expected output was observed
+#   Partial        some expected outputs were observed; `open` names the rest
+#   Fail           an expected output was contradicted; `defect` names it
+#   Not executed   not run; `open` gives the reason
+#   Not applicable the case's own condition for N/A holds (TC-NF-03)
+# A case's automated tests (results/automated.json) must all pass for Pass or Partial; build_results.py
+# checks this. Session data comes from the evaluation laptop's database: 2026-12-02 17:16-18:23 and
+# 2026-12-03 10:51-11:38 (local time), evaluation phone Pixel 10, users 22, 23 and 24.
+
+meta:
+  title: Touchalytics Phase 2
+  subtitle: Test Results Report
+  course: EE418 — Software Eng Senior Design
+  authors: [Christian Garrelts, Marqus McIntosh, Brendan Kelley]
+  revision: Revision 1
+  date: December 3, 2026
+  specification: Test Case Specification (docs/test-case-specification.pdf), Requirements Book Rev 4, SDD Revision 3
+
+sources:
+  - id: A
+    name: Automated suites
+    text: "pytest (service, trainer, database, contract, replay) and the Android JVM unit tests (Gradle), run on 2026-12-03 against the commit on the title page. Counts are in Section 2; every test is listed by case in Appendix A."
+  - id: I
+    name: Inspection
+    text: "Source, build-file, APK, git-history and database-account checks made on 2026-12-03 with the commands given in each result."
+  - id: S
+    name: Recorded sessions
+    text: "The data collection on 2026-12-02 (3 team members, users 22, 23 and 24; 12 sessions with a labelled handoff) and the sessions on 2026-12-03 with the tuned model. Results come from the strokes, touch_points, auth_events, session_locks and model_versions tables, which record every upload, authentication and lock."
+  - id: E
+    name: Offline evaluation
+    text: "`python -m touchalytics_server.replay` and `python -m touchalytics_server.evaluate` on the recorded sessions (decision D16)."
+
+limits:
+  - "The evaluation phone was returned on 2026-12-03, so cases that need someone to operate the app step by step (offline queue, rotation, lock-screen navigation, timing from the app) could not be run afterwards. Where the recorded sessions show the behaviour, that is reported; otherwise the case is Not executed."
+  - "No participants outside the team were available, so the first-time-user case (TC-NF-06) used team members."
+  - "The service has only run on localhost over USB, so the deployment case TC-NF-03 is not applicable (as the case itself specifies)."
+  - "Cases whose fixtures or scripts were never built (the Firebase migration, the pseudonymized export, the F5 load data) are Not executed, and the missing piece is listed in Section 5."
+
+results:
+  # ------------------------------------------------------------------ Use cases
+  TC-UC-01:
+    verdict: Partial
+    source: [S, A]
+    date: 2026-12-02
+    observed: "All three users swiped in both News and Swipe game through the selector; every stored stroke is tagged news or swipe-game (1,091 strokes), and 7 sessions changed use case mid-session. `UseCaseRegistryTest` checks the registry lists exactly News and Swipe game."
+    open: "No stroke before a use case is chosen, the News scroll, and target hits were seen during the sessions but not recorded step by step."
+  TC-UC-02:
+    verdict: Partial
+    source: [S, A]
+    date: 2026-12-02
+    observed: "Every stored `use_case` is news or swipe-game. In the 5 verification sessions that switched use case, the authentication sequence runs 0 … n−1 with no reset or gap, so the window carried across the switch. `SessionStatusTest` and `UseCaseProgressTest` check the strip names the active use case."
+    open: "The 40 → 44 count walk-through with user 12 was not run."
+  TC-UC-03:
+    verdict: Pass
+    source: [I]
+    date: 2026-12-03
+    observed: "Scanning `android/app/src/main/java` for the MotionEvent getters, `setOnTouchListener`, `onTouchEvent` and `dispatchTouchEvent` matches only `capture/SwipeCaptureLayout.java`. `NewsUseCase` and `SwipeGameUseCase` import nothing from the extractor, queue, upload or API packages."
+    open: "The scan was run by hand (grep), not yet as a test in the suite."
+  TC-UC-04:
+    verdict: Not executed
+    source: []
+    open: "Needs a scratch use case built and run on a device; not done before the phone was returned."
+  TC-UC-05:
+    verdict: Not executed
+    source: []
+    open: "Needs an instrumented test on an emulator or phone; not written. `StrokeRecorderTest` covers historical samples on the JVM only."
+
+  # ------------------------------------------------------------------ Feature extraction
+  TC-FX-01: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The extractor reproduces the worked example of the feature definitions."}
+  TC-FX-02:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "The contract, schema, service and app agree on the order of the 30 features and on the 11 Phase 1 features."
+    open: "The case is only partly automated (marked Partially implemented in the specification)."
+  TC-FX-03:
+    verdict: Partial
+    source: [A, S]
+    date: 2026-12-03
+    observed: "JVM tests reject strokes with fewer than 4 points, a zero-length line, or a non-finite value. No stored stroke lacks a feature (the schema requires all 30)."
+    open: "The on-device check that nothing is queued or counted was not run."
+  TC-FX-04: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Edge cases of the extractor behave as specified."}
+  TC-FX-05:
+    verdict: Partial
+    source: [A, I]
+    date: 2026-12-03
+    observed: "One extractor runs through `StrokeProcessor` for every use case; no use-case class contains feature code (TC-UC-03)."
+    open: "The three-use-case identical-vector check is only partly automated."
+  TC-FX-06: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The Java extractor matches the Python reference on the generated stroke fixture."}
+
+  # ------------------------------------------------------------------ Session control
+  TC-SC-01:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "`UserIdInputTest` rejects empty, non-positive, non-numeric and too-large IDs."
+    open: "The inline error text and the no-request check with MockWebServer are not automated."
+  TC-SC-02:
+    verdict: Partial
+    source: [S, A]
+    date: 2026-12-02
+    observed: "Users 22, 23 and 24 were registered by their first login. On later logins (including after the app was reinstalled on 2026-12-03) each went straight to verification, so the count came from the server. `ServerCountTest` checks the app caches the server's count fields."
+    open: "The automated MockWebServer test is not written; the strip text was not recorded."
+  TC-SC-03:
+    verdict: Partial
+    source: [S]
+    date: 2026-12-02
+    observed: "No enrollment stroke was ever sent to `/authenticate` (0 of 302). Users 23 and 24 switched to verification 0.7–0.8 s after their 50th counted stroke, in the same session, with no restart. Each of the 909 verification strokes produced exactly one authentication record."
+    open: "The on-screen strip readings (48/50, 49/50, Verification) were not recorded."
+  TC-SC-04:
+    verdict: Partial
+    source: [S, A]
+    date: 2026-12-02
+    observed: "All 73,387 stored touch points have x, y, t, pressure, size and orientation (no NULLs), and every stroke has a phone orientation. `StrokeRecorderTest` checks seq order, t from 0, and historical samples."
+    open: "The landscape stroke (phone orientation 1 or 3) was not recorded."
+  TC-SC-05:
+    verdict: Not executed
+    source: [S]
+    open: "No network loss happened during the sessions (every stroke reached the server within a second of capture), and the offline test needs the phone."
+  TC-SC-06:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "`UploadOutcomeTest` keeps a row on network errors and 5xx and deletes it on 201/200; the service stores a repeated `client_stroke_id` once (TC-API-02)."
+    open: "The end-to-end retry with the app was not run."
+  TC-SC-07: {verdict: Not executed, source: [], open: "Test not written; needs the app."}
+  TC-SC-08: {verdict: Not executed, source: [], open: "Needs the phone (rotation, background, process death)."}
+  TC-SC-09:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "`SessionStatusTest` checks what the strip shows in enrollment and verification."
+    open: "The layout check (strip never over the swipe area, 12 combinations) needs an instrumented test."
+
+  # ------------------------------------------------------------------ Data store
+  TC-DB-01: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The schema loads into MySQL 8.4 with every required table and column."}
+  TC-DB-02: {verdict: Pass, source: [A], date: 2026-12-03, observed: "A Phase 2 stroke without all 30 features is rejected by the database."}
+  TC-DB-03: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Orphan strokes and points are rejected, and deleting a user cascades."}
+  TC-DB-04:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "Part (a), the database-level rollback, passes."
+    open: "Part (b), a fault injected inside the service's insert, is only partly automated."
+  TC-DB-05:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "The count query's plan uses the user index."
+    open: "The rows-examined check on the 100,000-stroke fixture F5 was not run (F5 not built)."
+  TC-DB-06: {verdict: Not executed, source: [], open: "The Firebase migration script has not been written (README: planned `scripts/`)."}
+  TC-DB-07:
+    verdict: Partial
+    source: [I]
+    date: 2026-12-03
+    observed: "`android/app/build.gradle.kts` has no Firebase dependency or google-services plugin, and the phone build needs no `google-services.json`. The service and trainer never import `firebase_admin`."
+    open: "`server/requirements.txt` still lists `firebase_admin`, for the Phase 1 `app.py` and the migration script, which the case says it should not."
+    defect: R-3
+  TC-DB-08:
+    verdict: Partial
+    source: [I]
+    date: 2026-12-03
+    observed: "The phone APK contains no database driver, host, port or account name (0 matches). `touchalytics_svc` has exactly SELECT, INSERT, UPDATE and DELETE on `touchalytics.*`. MySQL listens on 127.0.0.1:3306 only."
+    open: "There is no team reader account or pseudonymized view yet, so the last expected output cannot be checked."
+    defect: R-4
+
+  # ------------------------------------------------------------------ REST service
+  TC-API-01: {verdict: Pass, source: [A], date: 2026-12-03, observed: "User registration and lookup behave as specified."}
+  TC-API-02: {verdict: Pass, source: [A], date: 2026-12-03, observed: "A stroke is stored once; a repeat returns the same ID."}
+  TC-API-03:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "Invalid payloads return 400 naming the field."
+    open: "Only some of the listed variants are automated."
+  TC-API-04: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Stroke retrieval and filters behave as specified."}
+  TC-API-05: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The count endpoint returns count and required (and the D14 per-use-case fields)."}
+  TC-API-06:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "PUT replaces a stroke's features and points."
+    open: "Not every listed response (409 for a legacy stroke, mismatched ID) is automated."
+  TC-API-07: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Authentication returns match and the model version, and 400 below 50 strokes."}
+  TC-API-08:
+    verdict: Partial
+    source: [S]
+    date: 2026-12-02
+    observed: "On 2026-12-02 `POST /model/retrain` with the admin token returned 200 and a training summary (service log), which became model version 7."
+    open: "The 401 and 409 checks are not automated."
+  TC-API-09: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Injection attempts are rejected as validation errors and reach no SQL."}
+  TC-API-10:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "The OpenAPI file is valid and the service implements its routes."
+    open: "Response-schema checking of every response is only partly automated."
+
+  # ------------------------------------------------------------------ Machine learning
+  TC-ML-01: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The trainer uses only complete Phase 2 rows from eligible users and reports exclusions."}
+  TC-ML-02: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Training is reproducible, and FAR, FRR and accuracy match the hand computation."}
+  TC-ML-03: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Per-use-case accuracy is reported."}
+  TC-ML-04: {verdict: Pass, source: [A], date: 2026-12-03, observed: "A version is saved, and promoted only when it beats the baseline on the stranger test (D16)."}
+  TC-ML-05: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The service serves the current version from memory and survives a restart."}
+  TC-ML-06: {verdict: Pass, source: [A], date: 2026-12-03, observed: "A new user is added by one refit on first authentication."}
+  TC-ML-07: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The service and app agree on match results."}
+  TC-ML-08:
+    verdict: Partial
+    source: [S, E]
+    date: 2026-12-02
+    observed: "All 1,091 strokes come from the evaluation phone (Pixel 10). The trainer report for model version 7 gives Phase 2 accuracy 90.6% (FAR 6.0%, FRR 12.8%) against the baseline's 94.6% (FAR 3.6%, FRR 7.2%) on 623 training strokes, with per-use-case accuracy, and is stored in `model_versions`. Section 4 gives the full evaluation."
+    open: "The pseudonymized export (TC-NF-05) does not exist; the report uses numeric participant IDs only."
+    defect: R-4
+
+  # ------------------------------------------------------------------ Continuous authentication
+  TC-CA-01: {verdict: Pass, source: [A], date: 2026-12-03, observed: "The window locks exactly when K of the last N results are mismatches, in every scripted case."}
+  TC-CA-02: {verdict: Pass, source: [A], date: 2026-12-03, observed: "Results are ordered by sequence number; stale and failed results never count."}
+  TC-CA-03:
+    verdict: Pass
+    source: [A, S]
+    date: 2026-12-03
+    observed: "The JVM tests lock on the 3rd mismatch within 5 at (3, 5). On 2026-12-03 the lock was changed from 5 of 8 to 7 of 10 in the session settings between two sessions 15 s apart; `model_versions` stayed at version 7 and the app was not restarted. Later locks record K = 7, N = 10."
+  TC-CA-04:
+    verdict: Partial
+    source: [S]
+    date: 2026-12-02
+    observed: "Every one of the 909 verification strokes, in both use cases, produced exactly one `/authenticate` call (one `auth_events` row each, all with a session tag and sequence number)."
+    open: "The absence of any spinner or blocking dialog was observed but not recorded."
+  TC-CA-05:
+    verdict: Partial
+    source: [S, E, A]
+    date: 2026-12-02
+    observed: "Locked sessions stopped capture: their 192 verification strokes are stored with `excluded_reason` locked-session and are not counted (D13); 30 service tests cover the lock report and the exclusions. After each lock the next activity on that account is a new session after re-login. On 2026-12-02, with model version 4, the session locked in only 4 of 12 handoffs (see R-1); with model version 7, re-scoring the same handoffs locks 12 of 12 at 7 of 10."
+    open: "The lock-screen text and Back/Recents behaviour were not confirmed before the phone was returned."
+    defect: R-1
+  TC-CA-06:
+    verdict: Pass
+    source: [A, E]
+    date: 2026-12-03
+    observed: "The replay tests match the hand computation at (5, 8), (3, 5) and (7, 10). The replay of the 13 labelled sessions reports detection time (median, maximum, never locked) and the false-lock rate beside the model metrics (Section 4)."
+
+  # ------------------------------------------------------------------ Non-functional
+  TC-NF-01: {verdict: Not executed, source: [], open: "Needs request-to-response timings from the app on the phone. The recorded data has only server-side times."}
+  TC-NF-02: {verdict: Not executed, source: [], open: "The load fixture F5 (50 users × 2,000 strokes) and the timing script were not built."}
+  TC-NF-03:
+    verdict: Not applicable
+    source: [I]
+    date: 2026-12-03
+    observed: "The service has only run on the evaluation laptop at 127.0.0.1, reached over USB with `adb reverse`; no traffic crossed a network. The case specifies Not applicable for this setup (Specification 6.2.2)."
+  TC-NF-04:
+    verdict: Pass
+    source: [I]
+    date: 2026-12-03
+    observed: "No tracked file and no file in any of the 45 commits matches google-services.json, a service key, .env, .pem, .jks, .keystore or .p12. The database passwords and admin token appear in no commit, and no private-key or Google API key pattern appears in the history. `.gitignore` covers every pattern."
+    open: "No secret scanner (gitleaks) was installed; the history was searched with git log -p."
+  TC-NF-05: {verdict: Not executed, source: [], open: "The pseudonymized export script and the team reader account do not exist yet.", defect: R-4}
+  TC-NF-06:
+    verdict: Partial
+    source: [S]
+    date: 2026-12-02
+    observed: "Users 23 and 24 reached 50 counted strokes (25 per use case) 43 s and 36 s after their first stroke, without help."
+    open: "They are team members, not first-time participants; the three-participant observation was not run."
+  TC-NF-07: {verdict: Not executed, source: [], open: "Needs frame timing on the phone."}
+  TC-NF-08:
+    verdict: Partial
+    source: [S]
+    date: 2026-12-03
+    observed: "The evaluation laptop crashed on 2026-12-03 and the service and database were restarted: the stroke count was 981 before and after, and MySQL's CHECK TABLE reported strokes, touch_points and model_versions OK."
+    open: "The planned network-loss and app-restart steps were not run."
+  TC-NF-09:
+    verdict: Partial
+    source: [I, S]
+    date: 2026-12-03
+    observed: "The app, service and trainer share no code and meet only at `api/openapi.yaml`; the app has no database access. `minSdk` is 24 and the app ran on the Pixel 10."
+    open: "No API 24 emulator run. Known deviation: `compileSdk` and `targetSdk` are 36, while Req 9.7.2 says 34 (Specification 6.2.1)."
+
+  # ------------------------------------------------------------------ Integration
+  TC-INT-01:
+    verdict: Fail
+    source: [S, E]
+    date: 2026-12-02
+    observed: "Run with users 22, 23 and 24 instead of 21 and 22. Each enrolled 25 strokes per counted use case; every stored row has a use case and 30 features; the first verification call of each user trained the model once (versions 2, 3 and 4 appear at those moments) and later calls did not; every authentication call has one `auth_events` row with a session tag. But the impostor was locked out in only 4 of 12 handoffs at 5 of 8 (R-1)."
+    open: "Model version 7 (D16) locks 12 of 12 when the same sessions are re-scored offline. The live re-test with labelled handoffs could not be run after the phone was returned; the 2026-12-03 sessions with version 7 were not labelled with who was swiping."
+    defect: R-1
+  TC-INT-02:
+    verdict: Partial
+    source: [A]
+    date: 2026-12-03
+    observed: "The app and service use the server's `required` value, and the payload tests show the app sends the service the same fields."
+    open: "The ENROLL_MIN = 20 walk-through on the emulator was not run."
+
+defects:
+  - id: R-1
+    title: The deployed model let impostors continue
+    found: 2026-12-02, TC-INT-01 and TC-CA-05
+    severity: High (P1 critical path)
+    text: "With model version 4 (all 30 features, contamination 0.1) the session locked in only 4 of the 12 handoffs at 5 of 8, and the model accepted 46% of other people's strokes."
+    status: "Fixed by decision D16: model version 7 accepts 5% of a stranger's strokes and locks all 12 handoffs when re-scored at 7 of 10 (median 6 swipes, maximum 11). Live re-test with labelled handoffs pending."
+  - id: R-2
+    title: Studio's Run installs a build the phone cannot use
+    found: 2026-12-03, during the sessions
+    severity: Medium (configuration)
+    text: "Android Studio builds the emulator address (10.0.2.2) unless `touchalytics.serverUrl` is set, and that build cannot reach the service from a phone."
+    status: "Fixed: the README now sets the phone address in the global gradle.properties and lists the phone setup."
+  - id: R-3
+    title: requirements.txt still lists firebase_admin
+    found: 2026-12-03, TC-DB-07
+    severity: Low
+    text: "The Phase 2 service never imports it, but installing the service still installs the Firebase SDK."
+    status: "Open: move it to a separate requirements file for the Phase 1 app and the migration script."
+  - id: R-4
+    title: No pseudonymized export or read-only team account
+    found: 2026-12-03, TC-DB-08, TC-NF-05, TC-ML-08
+    severity: Medium (Req 9.4)
+    text: "The team can only read the data as the database administrator."
+    status: "Open."
+
+# Section 4. Numbers from model_versions (times converted to local time), replay.py and evaluate.py.
+evaluation:
+  intro: "Three team members (users 22, 23 and 24) enrolled on the evaluation phone on 2026-12-02 and recorded 12 sessions in which the phone was handed to another member partway through, with every swipe labelled with who made it. The tables below give the models trained during that session, what the phone did live, and the same sessions re-scored offline after tuning (decision D16)."
+  tables:
+    - title: "Model versions trained during the session (2026-12-02)"
+      note: "Accuracy is on a random 20% of strokes, against the Phase 1 KNN baseline on the same strokes. Version 4 served the 12 handoff sessions."
+      columns: [Version, Trained, Users, Status, Phase 2 accuracy, Baseline accuracy, Note]
+      widths: [0.6, 0.7, 0.5, 0.8, 0.8, 0.8, 2.4]
+      rows:
+        - ["1", "17:16", "1", "retired", "—", "—", "First user; no impostors to score"]
+        - ["2", "17:19", "2", "retired", "65.0%", "100%", "Promoted on first authentication (Req 7.4.6.1)"]
+        - ["3", "17:54", "3", "retired", "57.4%", "85.3%", "Same"]
+        - ["4", "17:57", "4", "retired", "58.6%", "78.5%", "Same; served the handoffs. Includes user 21, later deleted"]
+        - ["5", "18:01", "3", "candidate", "71.2%", "86.6%", "Not promoted: lower accuracy than the baseline"]
+        - ["6", "18:23", "3", "candidate", "74.2%", "94.6%", "All data; not promoted for the same reason"]
+        - ["7", "19:46", "3", "current", "90.6%", "94.6%", "Tuned (D16). Promoted on the stranger test: EER 9.2% vs 25.3%"]
+    - title: "Live lock results on the phone (model version 4)"
+      note: "`python -m touchalytics_server.replay`: the results the phone received, replayed through each lock setting. 13 labelled sessions, 466 results."
+      columns: [Lock, Handoffs, Locked, Median swipes to lock, Maximum, Never locked, Sessions falsely locked]
+      widths: [0.7, 0.8, 0.7, 1.1, 0.8, 0.9, 1.4]
+      rows:
+        - ["5 of 8", "12", "4", "4.5", "15", "8", "3 of 13"]
+        - ["3 of 5", "12", "4", "7.5", "26", "8", "5 of 13"]
+        - ["7 of 10", "12", "3", "7", "17", "9", "1 of 13"]
+    - title: "The same sessions re-scored offline (decision D16)"
+      note: "`python -m touchalytics_server.evaluate`, whole sessions held out. Stranger: a person the model never saw. Others: people in its training data. Owner lockouts are from sessions with one swiper."
+      columns: [Verifier, Lock, Stranger accepted, Others accepted, Owner rejected, Handoffs locked, "Swipes to lock (median, max)", Owner lockouts]
+      widths: [1.55, 0.6, 0.7, 0.65, 0.65, 0.65, 0.8, 0.8]
+      rows:
+        - ["Forest, 30 features, contamination 0.1 (model 4–6)", "5 of 8", "45%", "44%", "22%", "7 of 12", "5, 13", "1 per 42 swipes"]
+        - ["", "7 of 10", "", "", "", "6 of 12", "6.5, 16", "1 per 69 swipes"]
+        - ["Forest, D16: 12 features, contamination 0.2 (model 7)", "5 of 8", "5%", "5%", "32%", "12 of 12", "4.5, 7", "1 per 23 swipes"]
+        - ["", "7 of 10", "", "", "", "12 of 12", "6, 11", "1 per 42 swipes"]
+        - ["KNN, Phase 1 baseline", "5 of 8", "50%", "10%", "19%", "12 of 12", "5, 8", "1 per 28 swipes"]
+        - ["", "7 of 10", "", "", "", "12 of 12", "7, 10", "1 per 46 swipes"]
+    - title: "Sessions with the tuned model on the phone (2026-12-03, 10:51–11:38)"
+      note: "Who was swiping was not recorded, so these results cannot be scored as genuine or impostor. They show the tuned model and the 7-of-10 lock running live."
+      columns: [Sessions, Results, Matches, Locks at 5 of 8, Locks at 7 of 10, Model]
+      widths: [0.9, 0.9, 1.1, 1.1, 1.1, 1.2]
+      rows:
+        - ["10", "174", "101 (58%)", "1", "6", "version 7"]
+  findings:
+    - "The model served during the session (version 4) let the impostor continue in 8 of 12 handoffs at 5 of 8. This is defect R-1, and TC-INT-01 is recorded as Fail."
+    - "Tuning (D16) fixed it on the recorded data: the tuned model accepts 5% of a stranger's strokes instead of 45% and locks all 12 handoffs at 7 of 10, within 11 swipes."
+    - "The KNN baseline scores higher on accuracy (94.6%) but accepts 50% of a stranger's strokes, because it must name one of the users it knows. Promotion therefore uses the stranger test (D16)."
+    - "Limits: three people, and the tuned settings were chosen on the same data they are measured on, so the re-scored numbers are optimistic. A live re-test with labelled handoffs is the next step."
