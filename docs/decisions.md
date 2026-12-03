@@ -276,3 +276,52 @@ by the team; **Superseded** entries are kept for the record and name their repla
   Software Requirements Book needs a Rev 4 for 2.4.1, 2.4.1.1 and 2.4.4.1, or the instructor's
   agreement.
 - **Rejected:** keeping the strokes under a retired-use-case flag: a schema change for 11 strokes.
+
+### D16. Tuned verifier, and promotion decided on unseen strangers — Accepted
+
+- **Decided:** 2026-12-02 by the team, after the first data-collection session (users 22, 23, 24;
+  623 training strokes, 12 handoff sessions).
+- **Context:** the project verifies a claimed user (one yes-or-no question per swipe: is this
+  still the user who logged in?). It does not identify which enrolled user is swiping. On the
+  session's data the per-user Isolation Forest (all 30 features, contamination 0.1) accepted 46%
+  of other people's strokes, and the lock caught the impostor in 4 of 12 handoffs. The trainer
+  kept it as a candidate because the KNN baseline scored higher, but that comparison lets the
+  KNN train on every impostor, which is identification. A KNN must name one of the users it
+  knows, so it cannot reject a stranger: held out as an unseen person, it accepted 50%.
+- **Decision:**
+  1. **Features:** the per-user model uses the 11 Phase 1 features plus
+     `midStrokeFingerOrientation` (`trainer.MODEL_FEATURES`). Chosen by forward selection from the
+     11, by equal error rate against unseen strangers with whole sessions held out. Of the 19
+     Phase 2 features only finger orientation gained a point or more (EER 20.2% → 17.6%); all 30
+     gave 24.2%. All 30 are still extracted and stored. The selection is the model's first
+     pipeline step, so saved models take the full row and older model files still load.
+  2. **Contamination 0.2** (was 0.1).
+  3. **Promotion:** each user in turn is held out entirely; each remaining user's verifier must
+     separate that user's held-out strokes from all the stranger's. The new version becomes
+     current if its mean equal error rate is below the baseline's on the same pairs
+     (`strangerTest` in the summary). With fewer than 3 users no stranger can be held out, and the
+     version is promoted. Accuracy, FAR and FRR are still reported against the baseline
+     (Req 7.4.5.2), but no longer decide promotion.
+  4. **Lock setting:** the app's default stays 5 of 8 (Req 8.4.3). The evaluation phone runs
+     7 of 10, set in the session settings dialog (Req 8.4.4), and the evaluation reports both
+     (Req 8.4.5.3).
+- **Evidence** (2026-12-02 data, `python -m touchalytics_server.evaluate`):
+
+  | | Before | After |
+  |---|---|---|
+  | Unseen stranger's strokes accepted | 45% | 5% |
+  | Handoffs caught (re-scored, 7 of 10) | 6 of 12 | 12 of 12 |
+  | Swipes to catch (median, max) | 6.5, 16 | 6, 11 |
+  | Genuine user locked, solo sessions (7 of 10) | 1 per 69 swipes | 1 per 42 swipes |
+  | Stranger EER, Phase 2 vs KNN (trainer) | 15.8% vs 25.3% | 9.2% vs 25.3% |
+
+- **Limits:** 3 participants. The features and contamination were chosen on the same data they
+  were measured on, so these numbers are optimistic. Confirm with fresh handoffs and the
+  remaining participants of fixture F6.
+- **Rejected:** (a) only the 11 Phase 1 features: worse than adding finger orientation, and it
+  would report that no Phase 2 feature helps, which the data does not show. (b) Manual
+  promotion: a person must decide each time. (c) Always promote: nothing stops a worse model.
+  (d) Changing the default to 7 of 10: Req 8.4.3 fixes K = 5.
+- **Requirement changes:** none. Promotion is an SDD 11.2 rule, not a requirement; SDD 8 and
+  11.2 should name the stranger test when next revised. Req 7.4.5.2 and 9.8.1 (report against
+  the baseline) are unchanged.

@@ -5,11 +5,16 @@ Steps, run from the CLI, from POST /model/retrain, and by the once-per-user refi
  2. Exclude users who are not enrolled (7.4.3, balanced per use case as D14 defines), naming
     each and the reason.
  3. Split 80/20, stratified by user, with seed 42 (7.4.5).
- 4. Fit StandardScaler + IsolationForest for each user on that user's training strokes only.
+ 4. Fit StandardScaler + IsolationForest for each user on that user's training strokes only, on
+    MODEL_FEATURES: the 11 Phase 1 features plus mid-stroke finger orientation (D16).
  5. Fit the Phase 1 baseline (KNN, k = 3, the 11 Phase 1 features, unscaled) on the same split (7.4.5.2).
  6. Score both as verifiers on the held-out strokes: accuracy, FAR, FRR, and accuracy per use case.
- 7. Save the model file, then insert its model_versions row. It becomes current only if it beats
-    the baseline's accuracy, if only one user is trained, or if it is a refit adding a user (SDD 11.2).
+ 7. Compare both on unseen strangers (D16): each user in turn is held out entirely, and each
+    remaining user's model must tell that stranger from its owner's held-out strokes. The score
+    is the equal error rate, averaged over every (stranger, owner) pair.
+ 8. Save the model file, then insert its model_versions row. It becomes current only if its
+    stranger EER is below the baseline's, if fewer than 3 users are trained (no stranger can be
+    held out), or if it is a refit adding a user (SDD 11.2).
 
 Evaluation (D12). Every held-out stroke is a genuine claim for its own user and an impostor claim
 against each of the other U - 1 users. With N held-out strokes:
@@ -18,6 +23,8 @@ against each of the other U - 1 users. With N held-out strokes:
     accuracy = 1 - (FAR + FRR) / 2
 The baseline is scored the same way (a claim matches when KNN predicts the claimed user), so for
 it FRR = E / N and FAR = E / (N x (U - 1)) with E misclassified strokes, as SDD 8.1 states.
+These are reported. They do not decide promotion: every impostor here is an enrolled user the
+KNN was trained on, which is identification, not the verification task (D16).
 
 Usage: DATABASE_URL=... python -m touchalytics_server.trainer [--model-dir DIR]
 """
@@ -37,6 +44,7 @@ from typing import Optional
 
 import joblib
 import numpy as np
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import IsolationForest
 from sklearn.model_selection import train_test_split
 from sklearn.neighbors import KNeighborsClassifier
@@ -53,6 +61,9 @@ log = logging.getLogger(__name__)
 ALGORITHM = "isolation-forest-per-user"
 MODEL_FORMAT = 1
 PHASE1_INDEX = [FEATURE_ORDER.index(name) for name in PHASE1_FEATURES]
+# D16: chosen by forward selection on the 2026-12-02 phone data. Of the 19 Phase 2 features only
+# finger orientation lowered the stranger EER by a point or more; all 30 did worst.
+MODEL_FEATURES = (*PHASE1_FEATURES, "midStrokeFingerOrientation")
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[1] / "models"  # server/models, gitignored
 
 
@@ -62,11 +73,13 @@ class TrainerConfig:
     random_seed: int = 42
     test_size: float = 0.2
     n_estimators: int = 100
-    contamination: float = 0.1  # share of a user's own training strokes treated as outliers
+    contamination: float = 0.2  # share of a user's own training strokes treated as outliers (D16)
+    features: tuple[str, ...] = MODEL_FEATURES
 
     def hyperparameters(self) -> dict:
         return {"scaler": "standard", "n_estimators": self.n_estimators,
-                "contamination": self.contamination, "test_size": self.test_size}
+                "contamination": self.contamination, "test_size": self.test_size,
+                "features": list(self.features)}
 
 
 # ---------------------------------------------------------------- data
@@ -153,15 +166,25 @@ class PerUserIsolationForest:
         self.models: dict[int, Pipeline] = {}
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> "PerUserIsolationForest":
+        # The column choice is the pipeline's first step, so a saved model takes the full row in
+        # FEATURE_ORDER and the service needs no feature list of its own.
+        columns = [FEATURE_ORDER.index(name) for name in self.config.features]
         for uid in sorted(set(y.tolist())):
-            pipe = make_pipeline(StandardScaler(), IsolationForest(
-                n_estimators=self.config.n_estimators, contamination=self.config.contamination,
-                random_state=self.config.random_seed))
+            pipe = make_pipeline(
+                ColumnTransformer([("features", "passthrough", columns)]),
+                StandardScaler(),
+                IsolationForest(n_estimators=self.config.n_estimators,
+                                contamination=self.config.contamination,
+                                random_state=self.config.random_seed))
             self.models[int(uid)] = pipe.fit(X[y == uid])
         return self
 
     def accepts(self, user_id: int, X: np.ndarray) -> np.ndarray:
         return self.models[user_id].predict(X) == 1  # 1 = inlier, -1 = outlier
+
+    def score(self, user_id: int, X: np.ndarray) -> np.ndarray:
+        """Higher = more like the owner."""
+        return self.models[user_id].score_samples(X)
 
 
 class Phase1Baseline:
@@ -177,6 +200,11 @@ class Phase1Baseline:
 
     def accepts(self, user_id: int, X: np.ndarray) -> np.ndarray:
         return self.model.predict(X[:, PHASE1_INDEX]) == user_id
+
+    def score(self, user_id: int, X: np.ndarray) -> np.ndarray:
+        """The share of the 3 neighbours that belong to the claimed user."""
+        classes = list(self.model.classes_)
+        return self.model.predict_proba(X[:, PHASE1_INDEX])[:, classes.index(user_id)]
 
 
 def evaluate(verifier, users: list[int], X: np.ndarray, y: np.ndarray) -> dict:
@@ -195,6 +223,40 @@ def evaluate(verifier, users: list[int], X: np.ndarray, y: np.ndarray) -> dict:
         return {"accuracy": None, "falseAcceptRate": None, "falseRejectRate": frr}
     far = false_accepts / (n * (u - 1))
     return {"accuracy": 1 - (far + frr) / 2, "falseAcceptRate": far, "falseRejectRate": frr}
+
+
+def equal_error_rate(genuine: np.ndarray, impostor: np.ndarray) -> float:
+    """The error where false rejects equal false accepts, accepting a score >= the threshold."""
+    genuine, impostor = np.sort(genuine), np.sort(impostor)
+    thresholds = np.unique(np.concatenate([genuine, impostor, [np.inf]]))
+    frr = np.searchsorted(genuine, thresholds, side="left") / len(genuine)
+    far = 1 - np.searchsorted(impostor, thresholds, side="left") / len(impostor)
+    i = int(np.argmin(np.abs(frr - far)))
+    return float((frr[i] + far[i]) / 2)
+
+
+def stranger_comparison(ds: Dataset, train_idx: np.ndarray, test_idx: np.ndarray,
+                        model: PerUserIsolationForest) -> Optional[dict]:
+    """D16: the verification task. Each user in turn is a stranger to everything trained; each
+    remaining user's verifier separates that user's held-out strokes from all the stranger's.
+    None with fewer than 3 users, since a KNN of one remaining user cannot be scored."""
+    users = ds.users
+    if len(users) < 3:
+        return None
+    phase2, baseline = [], []
+    for stranger in users:
+        unseen = ds.X[ds.user_ids == stranger]
+        rest = train_idx[ds.user_ids[train_idx] != stranger]
+        knn = Phase1Baseline().fit(ds.X[rest], ds.user_ids[rest])  # never sees the stranger
+        for owner in users:
+            held_out = test_idx[ds.user_ids[test_idx] == owner]
+            if owner == stranger or len(held_out) == 0:
+                continue
+            # The owner's forest never sees another user's strokes, so it needs no refit.
+            phase2.append(equal_error_rate(model.score(owner, ds.X[held_out]), model.score(owner, unseen)))
+            baseline.append(equal_error_rate(knn.score(owner, ds.X[held_out]), knn.score(owner, unseen)))
+    return {"phase2Eer": float(np.mean(phase2)), "baselineEer": float(np.mean(baseline)),
+            "pairs": len(phase2)}
 
 
 # ---------------------------------------------------------------- saved models
@@ -270,8 +332,10 @@ def train(engine: Engine, model_dir: Path, config: TrainerConfig, *,
         for uc in sorted(set(use_cases.tolist()))
     ]
 
-    promote = always_promote or len(users) < 2 or \
-        summary["phase2"]["accuracy"] > summary["baseline"]["accuracy"]
+    comparison = stranger_comparison(ds, train_idx, test_idx, model)
+    if comparison is not None:
+        summary["strangerTest"] = comparison
+    promote = always_promote or comparison is None or comparison["phase2Eer"] < comparison["baselineEer"]
     summary["status"] = "current" if promote else "candidate"
 
     name = save_model_file(model_dir, model.models, trained_at)

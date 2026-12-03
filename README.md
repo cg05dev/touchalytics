@@ -90,6 +90,17 @@ python -m touchalytics_server.replay                  # (5,8), (3,5), (7,10) as 
 python -m touchalytics_server.replay --policy 4,6 --json
 ```
 
+`replay` uses the results the phone received. To compare verifiers on the same recorded strokes,
+`evaluate` re-scores them with each model, holding out whole sessions and one unseen person at a
+time (docs/decisions.md D16). It takes a few minutes, and needs strokes from at least 3 people:
+
+```bash
+python -m touchalytics_server.evaluate                    # before/after D16 and both KNNs, at 5 of 8 and 7 of 10
+python -m touchalytics_server.evaluate --select-features  # also redo the feature selection (slower)
+```
+
+Use the user's number as the swiper label, e.g. `23`, so the evaluation knows who swiped.
+
 ### Android app
 
 1. Open `android/` in Android Studio and let Gradle sync. The wrapper is Gradle 9.2.1, which runs on

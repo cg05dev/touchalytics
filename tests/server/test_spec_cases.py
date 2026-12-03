@@ -22,6 +22,7 @@ from conftest import (
     synthetic_features, typical_stroke, user_centers,
 )
 from touchalytics_server import create_app, model_store, trainer
+from touchalytics_server.features import FEATURE_ORDER
 
 CONFIG = trainer.TrainerConfig()
 
@@ -307,8 +308,9 @@ def test_ml_02_each_model_is_fitted_on_its_own_users_training_strokes(engine, sq
     train, _ = trainer.split(ds, CONFIG)
     X, y = ds.X[train], ds.user_ids[train]
     assert sorted(served.models) == [*range(1, 11), 42]
+    columns = [FEATURE_ORDER.index(name) for name in trainer.MODEL_FEATURES]  # D16
     for uid, pipe in served.models.items():  # the scaler's mean identifies the rows it was fitted on
-        np.testing.assert_allclose(pipe[0].mean_, X[y == uid].mean(axis=0), rtol=1e-9, atol=1e-12)
+        np.testing.assert_allclose(pipe[1].mean_, X[y == uid][:, columns].mean(axis=0), rtol=1e-9, atol=1e-12)
 
 
 # ---------------------------------------------------------------- TC-ML-03
@@ -350,12 +352,13 @@ def test_ml_03_phase2_and_baseline_score_the_same_strokes(client, sql, monkeypat
 # ---------------------------------------------------------------- TC-ML-04
 
 def test_ml_04_a_restart_loads_the_version_without_training(database_url, sql, tmp_path, fits, caplog):
-    centers = load_f3(sql, shared_phase1=True)  # Phase 2 beats the baseline, so the version is current
+    centers = load_f3(sql)  # distinct styles: Phase 2 wins the stranger test, so the version is current
     config = {"DATABASE_URL": database_url, "MODEL_DIR": str(tmp_path), "ADMIN_TOKEN": ADMIN_TOKEN}
     first = create_app(config)
     summary = first.test_client().post("/model/retrain", headers={"X-Admin-Token": ADMIN_TOKEN}).get_json()
     first.extensions["touchalytics.engine"].dispose()
-    assert summary["status"] == "current" and summary["phase2"]["accuracy"] > summary["baseline"]["accuracy"]
+    assert summary["status"] == "current"
+    assert summary["strangerTest"]["phase2Eer"] < summary["strangerTest"]["baselineEer"]  # D16
     (row,) = query(sql, "SELECT version_id, algorithm, random_seed, model_path, accuracy, false_accept_rate, "
                         "false_reject_rate FROM model_versions WHERE status = 'current'")
     assert row[:3] == (summary["versionId"], "isolation-forest-per-user", 42)

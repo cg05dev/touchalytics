@@ -639,8 +639,9 @@ components:
           type: string
           enum: [current, candidate, not_trained]
           description: |
-            current = saved and now served; candidate = saved but did not beat the baseline;
-            not_trained = no eligible user (see excludedUsers).
+            current = saved and now served; candidate = saved but its stranger EER did not beat
+            the baseline's (`strangerTest`, docs/decisions.md D16); not_trained = no eligible
+            user (see excludedUsers).
         versionId: { type: [integer, "null"] }
         trainedAt: { type: string, format: date-time }
         algorithm: { type: string, examples: [isolation-forest-per-user] }
@@ -662,6 +663,19 @@ components:
             Optional comparison row: the same KNN on the same 11 features, with
             StandardScaler. Separates the gain from scaling from the gain from more features and
             the per-user models. Absent when only one user was trained.
+        strangerTest:
+          type: object
+          description: |
+            The promotion test (docs/decisions.md D16): verification against unseen strangers.
+            Each user in turn is held out entirely; each remaining user's verifier must separate
+            that user's held-out strokes from all the stranger's strokes. Equal error rates,
+            averaged over every (stranger, owner) pair. Lower is better. Absent with fewer than
+            3 users, when the new version is promoted without a comparison.
+          required: [phase2Eer, baselineEer, pairs]
+          properties:
+            phase2Eer: { type: number, minimum: 0, maximum: 1 }
+            baselineEer: { type: number, minimum: 0, maximum: 1 }
+            pairs: { type: integer, minimum: 1 }
         byUseCase:
           type: array
           description: Phase 2 accuracy per use case on the held-out strokes (Req 7.4.5.3).

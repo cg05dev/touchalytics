@@ -84,6 +84,14 @@ LOAD_TRAINING_ROWS = text(
     f"SELECT stroke_id, user_id, use_case, is_legacy, excluded_reason, {_COLS} FROM strokes "
     "ORDER BY stroke_id"
 )
+# Offline evaluation (D16): every Phase 2 stroke whose swiper is known, with its session. A
+# locked session's strokes are left out, since nobody recorded who made them.
+LOAD_EVALUATION_ROWS = text(
+    f"SELECT user_id, session_tag, swiper_label, {_COLS} FROM strokes "
+    "WHERE is_legacy = FALSE AND session_tag IS NOT NULL "
+    "AND (excluded_reason IS NULL OR excluded_reason = 'other-swiper') "
+    "ORDER BY started_at, stroke_id"
+)
 RETIRE_CURRENT_MODEL = text("UPDATE model_versions SET status = 'retired' WHERE status = 'current'")
 INSERT_MODEL_VERSION = text(
     "INSERT INTO model_versions (trained_at, status, algorithm, hyperparameters, random_seed, "
@@ -250,6 +258,10 @@ def list_user_ids(conn: Connection) -> list[int]:
 def load_training_rows(conn: Connection) -> list:
     """Every stroke with its 30 feature columns (legacy rows have NULLs), oldest ID first."""
     return list(conn.execute(LOAD_TRAINING_ROWS))
+
+
+def load_evaluation_rows(conn: Connection) -> list:
+    return list(conn.execute(LOAD_EVALUATION_ROWS))
 
 
 def current_model(conn: Connection) -> Optional[dict]:
