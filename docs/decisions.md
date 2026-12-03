@@ -255,8 +255,10 @@ by the team; **Superseded** entries are kept for the record and name their repla
 - **Rejected:** (a) one model per use case: three times the enrollment for the same coverage.
   (b) A separate minimum per use case on top of the 50: a second threshold to keep in step with
   the first. (c) Blocking capture in a full use case: those strokes are still good training data.
-- **Requirement changes:** Req 4.4.3.1 and 7.4.3 should say "50 strokes, at most 25 from either
-  use case". No PDF revision yet.
+- **Requirement changes (made):** Requirements Book **Rev 4** (`requirements-book-rev4-marked.pdf`,
+  changes in purple) adds the cap of 25 per use case to 4.4.3, 4.4.3.1, 7.4.3 and 10.3. SDD
+  **Revision 3** adds it to 5.1, the count endpoint, 8.1 step 2, Section 10, 11.1 and 11.2. Both are
+  made by `docs/spec-revisions/apply_d14_d16.py`.
 
 ### D15. The image comparison use case is dropped — Accepted
 
@@ -270,11 +272,13 @@ by the team; **Superseded** entries are kept for the record and name their repla
     for existing databases). The service then refuses it as an unregistered use case.
   - User 21's 11 image-comparison strokes, made minutes before the decision, were backed up to
     `data/backups/` and deleted with the team's approval.
-- **Consequences:** **Req 2.4.1 is no longer met.** It asks for at least two swipe use cases besides
-  the news page; one remains. Req 2.4.1.1 (image comparison) is dropped and listed under `removed`
-  in `docs/test-cases/requirements.yaml`; 2.4.4.1 no longer lists image-comparison. The
-  Software Requirements Book needs a Rev 4 for 2.4.1, 2.4.1.1 and 2.4.4.1, or the instructor's
-  agreement.
+- **Consequences:** Rev 3's Req 2.4.1 asked for at least two swipe use cases besides the news
+  page; one remains. Req 2.4.1.1 (image comparison) is withdrawn and listed under `removed` in
+  `docs/test-cases/requirements.yaml`.
+- **Requirement changes (made):** Requirements Book **Rev 4** relaxes 2.4.1 to one use case besides
+  news, withdraws 2.4.1.1 (the number is kept), and removes image comparison from 1.3.1, 2.1,
+  2.3.1, 2.4.4.1, the 2.5 example and 4.1. SDD **Revision 3** changes 3.1 and 3.3. The instructor
+  should still be told, since Rev 4 lowers a requirement rather than meeting it.
 - **Rejected:** keeping the strokes under a retired-use-case flag: a schema change for 11 strokes.
 
 ### D16. Tuned verifier, and promotion decided on unseen strangers — Accepted
@@ -322,6 +326,8 @@ by the team; **Superseded** entries are kept for the record and name their repla
   would report that no Phase 2 feature helps, which the data does not show. (b) Manual
   promotion: a person must decide each time. (c) Always promote: nothing stops a worse model.
   (d) Changing the default to 7 of 10: Req 8.4.3 fixes K = 5.
-- **Requirement changes:** none. Promotion is an SDD 11.2 rule, not a requirement; SDD 8 and
-  11.2 should name the stranger test when next revised. Req 7.4.5.2 and 9.8.1 (report against
-  the baseline) are unchanged.
+- **Requirement changes:** none. Promotion is an SDD 11.2 rule, not a requirement. Req 7.4.5.2
+  and 9.8.1 (report against the baseline) are unchanged.
+- **SDD changes (made):** **Revision 3** gives the 20% false-reject rate (2.3, 8.2), the 12 features
+  and contamination 0.2 (8, 8.1 step 4), the stranger promotion rule (8.1 step 7, 11.2) and the
+  evaluation tool (Section 10), and lists D14–D16 in 11.4.

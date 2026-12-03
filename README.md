@@ -11,7 +11,7 @@ The spec is in `docs/`:
 
 | Document | What it governs |
 |---|---|
-| [`docs/requirements-book-rev3-marked.pdf`](docs/requirements-book-rev3-marked.pdf) | What the system must do (numbered requirements, e.g. 4.4.4) |
+| [`docs/requirements-book-rev4-marked.pdf`](docs/requirements-book-rev4-marked.pdf) | What the system must do (numbered requirements, e.g. 4.4.4) |
 | [`docs/software-design-document.pdf`](docs/software-design-document.pdf) | How each requirement is built (components, schema, endpoints) |
 | [`docs/feature-definitions.md`](docs/feature-definitions.md) | Exact formulas for the 30 features, rejection rules, worked example |
 | [`docs/decisions.md`](docs/decisions.md) | Implementation decisions where the spec was silent, with rejected alternatives |
