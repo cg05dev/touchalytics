@@ -17,6 +17,7 @@ The spec is in `docs/`:
 | [`docs/feature-definitions.md`](docs/feature-definitions.md) | Exact formulas for the 30 features, rejection rules, worked example |
 | [`docs/decisions.md`](docs/decisions.md) | Implementation decisions where the spec was silent, with rejected alternatives |
 | [`docs/test-case-specification.pdf`](docs/test-case-specification.pdf) | Test cases and the requirement traceability matrix, built from [`docs/test-cases/`](docs/test-cases/) by `build.py` |
+| [`docs/test-results-report.pdf`](docs/test-results-report.pdf) | Results of every test case: automated runs, inspections and the recorded sessions, built by `collect_results.py` and `build_results.py` |
 | [`docs/spec-revisions/`](docs/spec-revisions/) | Scripts that revise the requirements book and SDD PDFs in place (they have no editable source) |
 | [`docs/course/`](docs/course/) | Course handouts and Phase 1 materials |
 
