@@ -1,8 +1,9 @@
 """Trainer and model serving (TC-ML-01..07, Req 7.4, docs/decisions.md D12).
 
 Synthetic users get distinct swipe styles (see conftest.user_centers), so the expected outcome of
-each scenario is known: with shared_phase1=True the users differ only outside the 11 Phase 1
-features, so the baseline is near chance and the per-user models should win.
+each scenario is known. Promotion is decided on unseen strangers (D16): a per-user model can reject
+a style it has never seen, while the KNN must name one of the users it knows, so with distinct
+styles the per-user models win.
 """
 from __future__ import annotations
 
@@ -158,15 +159,18 @@ def test_each_user_model_sees_only_that_users_strokes(engine, sql, model_dir, rn
     _, served = trainer.train(engine, model_dir, CONFIG, always_promote=True)
     assert sorted(served.models) == [1, 2, 3]
     assert {m[-1].n_estimators for m in served.models.values()} == {100}
-    assert {m[0].n_samples_seen_ for m in served.models.values()} == {48}  # 80 % of 60
+    assert {m[1].n_samples_seen_ for m in served.models.values()} == {48}  # 80 % of 60
+    assert {m[-1].n_features_in_ for m in served.models.values()} == {12}  # D16 MODEL_FEATURES
 
 
 # ---------------------------------------------------------------- TC-ML-04: save, promote, reload
 
 def test_version_is_saved_and_promoted_when_it_beats_the_baseline(engine, sql, model_dir, rng):
-    enroll_synthetic(sql, user_centers(rng, range(1, 6), shared_phase1=True), 60, rng)
+    enroll_synthetic(sql, user_centers(rng, range(1, 6)), 60, rng)
     summary, served = trainer.train(engine, model_dir, CONFIG)
-    assert summary["phase2"]["accuracy"] > 0.85 > summary["baseline"]["accuracy"]
+    stranger = summary["strangerTest"]
+    assert stranger["pairs"] == 20 and stranger["phase2Eer"] < stranger["baselineEer"]  # D16
+    assert summary["phase2"]["accuracy"] > 0.85
     assert summary["status"] == "current" and served.version_id == summary["versionId"]
 
     (row,) = query(sql, "SELECT status, algorithm, random_seed, user_count, sample_count, test_sample_count, "
@@ -175,16 +179,17 @@ def test_version_is_saved_and_promoted_when_it_beats_the_baseline(engine, sql, m
     assert row[6] == pytest.approx(summary["phase2"]["accuracy"])
     assert row[7] == pytest.approx(summary["baseline"]["accuracy"])
     assert (model_dir / row[8]).is_file()
-    assert json.loads(row[9])["contamination"] == 0.1
+    assert json.loads(row[9])["contamination"] == 0.2
+    assert json.loads(row[9])["features"] == list(trainer.MODEL_FEATURES)
     assert json.loads(row[10])["excludedRows"] == summary["excludedRows"]
 
 
 def test_version_that_loses_to_the_baseline_stays_a_candidate(engine, sql, model_dir, rng):
     enroll_synthetic(sql, user_centers(rng, range(1, 6)), 60, rng)  # Phase 1 features separate users too
     first, _ = trainer.train(engine, model_dir, CONFIG, always_promote=True)
-    weak = TrainerConfig(contamination=0.45)  # rejects about half of each user's own strokes
+    weak = TrainerConfig(features=("phoneOrientation",))  # always 0: no user can be told apart
     summary, served = trainer.train(engine, model_dir, weak)
-    assert summary["phase2"]["accuracy"] < summary["baseline"]["accuracy"]
+    assert summary["strangerTest"]["phase2Eer"] > summary["strangerTest"]["baselineEer"]
     assert summary["status"] == "candidate" and served is None
     assert query(sql, "SELECT version_id FROM model_versions WHERE status = 'current'") == [(first["versionId"],)]
 
@@ -309,7 +314,7 @@ def test_genuine_strokes_match_and_impostor_strokes_do_not(client, engine, sql, 
     fresh = np.random.default_rng(99)
     genuine = [authenticate(client, 1, x).get_json()["match"] for x in synthetic_features(fresh, centers[1], 40)]
     impostor = [authenticate(client, 1, x).get_json()["match"] for x in synthetic_features(fresh, centers[2], 40)]
-    assert sum(genuine) >= 28  # contamination 0.1 rejects some genuine strokes by design
+    assert sum(genuine) >= 28  # contamination 0.2 rejects some genuine strokes by design
     assert sum(impostor) == 0
 
 
@@ -342,7 +347,7 @@ def test_retrain_is_disabled_without_a_configured_token(database_url, model_dir,
 
 
 def test_retrain_returns_the_summary(client, sql, rng):
-    enroll_synthetic(sql, user_centers(rng, [1, 2, 3], shared_phase1=True), 60, rng)
+    enroll_synthetic(sql, user_centers(rng, [1, 2, 3]), 60, rng)
     r = client.post("/model/retrain", headers={"X-Admin-Token": ADMIN_TOKEN})
     summary = conforms(r, "/model/retrain", "post")
     assert summary["status"] == "current" and summary["userCount"] == 3
@@ -373,7 +378,7 @@ def test_concurrent_retrain_is_409(app, client, sql):
 # ---------------------------------------------------------------- CLI
 
 def test_cli_trains_and_prints_the_summary(database_url, sql, tmp_path, rng, monkeypatch, capsys):
-    enroll_synthetic(sql, user_centers(rng, [1, 2], shared_phase1=True), 60, rng)
+    enroll_synthetic(sql, user_centers(rng, [1, 2]), 60, rng)  # 2 users: promoted, no stranger test
     monkeypatch.setenv("DATABASE_URL", database_url)
     assert trainer.main(["--model-dir", str(tmp_path)]) == 0
     summary = json.loads(capsys.readouterr().out)

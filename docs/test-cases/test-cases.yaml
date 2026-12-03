@@ -880,7 +880,7 @@ cases:
       - "GET `/health`, then authenticate once."
     expected:
       - "One `model_versions` row exists with its metrics, algorithm, seed 42, and `model_path`, and the model file exists."
-      - "The row is `current` only if it beat the baseline; otherwise it is `candidate` and the previous current version stays live (SDD 11.2)."
+      - "The row is `current` only if its stranger EER beat the baseline's (`strangerTest`, decision D16); otherwise it is `candidate` and the previous current version stays live (SDD 11.2)."
       - "After the restart, `/health` reports the same `modelVersion` and no row is added. The startup log shows a load, not a fit, and at most one row is current."
 
   - id: TC-ML-05
