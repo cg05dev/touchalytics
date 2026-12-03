@@ -1,15 +1,16 @@
-# Every requirement in the Software Requirements Book, Rev 3 (docs/requirements-book-rev3-marked.pdf).
-# Rev 3 reworded 6.3.2, 7.2.1, 7.3.2, 7.3.3, 7.4.4 and 7.4.6.1 (decision D12) and kept every number.
+# Every requirement in the Software Requirements Book, Rev 4 (docs/requirements-book-rev4-marked.pdf).
+# Rev 3 reworded 6.3.2, 7.2.1, 7.3.2, 7.3.3, 7.4.4 and 7.4.6.1 (decision D12). Rev 4 added the cap of 25 per
+# use case (D14) and dropped image comparison (D15). Both kept every number.
 # Used to build the traceability matrix. tests/test_test_cases.py fails if any requirement here
 # has no test case, or if a test case cites a requirement that is not listed here.
 #
 # Excluded: 3.4.3, 9.1.3, 9.2.2, 9.6.2 and 9.7.3, and the "Verification:" sentences of Section 9, were struck
-# in Rev 2 (checked against the marked PDF). 2.4.1.1 was dropped by decision D15 (Rev 4 pending). They are listed under `removed` so that a test case cannot cite them by
+# in Rev 2 (checked against the marked PDF). 2.4.1.1 was withdrawn in Rev 4 (decision D15). They are listed under `removed` so that a test case cannot cite them by
 # mistake.
 
 removed:
   - id: "2.4.1.1"
-    text: Image-comparison use case (dropped by decision D15; Requirements Book Rev 4 pending)
+    text: Image-comparison use case (withdrawn in Requirements Book Rev 4, decision D15)
   - id: "3.4.3"
     text: Feature extraction covered by unit tests against a hand-computed stroke (struck in Rev 2)
   - id: "9.1.3"
@@ -26,7 +27,7 @@ sections:
     title: Flexible Swipe Use Cases
     kind: Functional
     requirements:
-      - {id: "2.4.1",   text: "At least two swipe use cases that are not the Phase 1 news page"}
+      - {id: "2.4.1",   text: "At least one swipe use case that is not the Phase 1 news page"}
       - {id: "2.4.1.2", text: "Fruit Ninja-style use case: swipe across moving targets"}
       - {id: "2.4.1.3", text: "Reading/browsing use case retained for Phase 1-comparable strokes"}
       - {id: "2.4.2",   text: "Every use case records strokes only through SwipeCapture"}
@@ -35,7 +36,7 @@ sections:
       - {id: "2.4.3",   text: "User selects the use case before collection and may change it during a session"}
       - {id: "2.4.3.1", text: "Changing use case does not reset stroke count or authentication state"}
       - {id: "2.4.4",   text: "Every stored stroke records the use case that produced it"}
-      - {id: "2.4.4.1", text: "Use-case name is news, swipe-game, or a later registered name (image-comparison dropped, D15)"}
+      - {id: "2.4.4.1", text: "Use-case name is news, swipe-game, or a later registered name"}
       - {id: "2.4.4.2", text: "Classifier evaluation can group strokes by use case"}
       - {id: "2.4.5.1", text: "Active use case name visible while swiping"}
       - {id: "2.4.5.2", text: "Game does not drop touch events; every ACTION_MOVE is recorded"}
@@ -91,8 +92,8 @@ sections:
       - {id: "4.4.2",   text: "Record every delivered touch point: x, y, time, pressure, size, orientation"}
       - {id: "4.4.2.1", text: "Strokes with fewer than 4 points are discarded, not counted or uploaded"}
       - {id: "4.4.2.2", text: "Phone orientation (display rotation) recorded for each stroke"}
-      - {id: "4.4.3",   text: "Stored count read from the service at login and after each successful upload"}
-      - {id: "4.4.3.1", text: "Below 50: enrollment - upload, no classifier call, show count against 50"}
+      - {id: "4.4.3",   text: "Stored count read from the service at login and after each successful upload; at most 25 per use case count"}
+      - {id: "4.4.3.1", text: "Below 50: enrollment - upload, no classifier call, show count against 50 and the use case's share against 25"}
       - {id: "4.4.3.2", text: "At 50: switch to verification without restart"}
       - {id: "4.4.4",   text: "Unreachable service: stroke appended to a local queue, never dropped"}
       - {id: "4.4.4.1", text: "Queued strokes uploaded in capture order when the network returns"}
@@ -149,7 +150,7 @@ sections:
     requirements:
       - {id: "7.4.1",   text: "Trainer reads samples from MySQL, not Firebase"}
       - {id: "7.4.2",   text: "Training sample is a 30-element vector; legacy/null rows excluded and counted"}
-      - {id: "7.4.3",   text: "Users with fewer than 50 non-legacy strokes excluded from training"}
+      - {id: "7.4.3",   text: "Users with fewer than 50 non-legacy strokes (at most 25 per use case) excluded from training"}
       - {id: "7.4.3.1", text: "Training summary names each excluded user and the reason"}
       - {id: "7.4.4",   text: "Multi-class classifier fitted and saved with a version ID"}
       - {id: "7.4.5",   text: "Evaluated on held-out real strokes with a fixed random seed before use"}
@@ -212,7 +213,7 @@ sections:
     requirements:
       - {id: "10.1", text: "Use case -> SwipeCapture -> tagged stroke; no own features or upload"}
       - {id: "10.2", text: "One extractor vector is what authenticate accepts and the trainer trains on"}
-      - {id: "10.3", text: "Enrollment threshold (50) is one shared value across app, service and trainer"}
+      - {id: "10.3", text: "Enrollment threshold (50) is one shared value across app, service and trainer; the cap of 25 per use case derives from it"}
       - {id: "10.4", text: "Queue + transaction + 400-on-invalid give no lost and no partial strokes"}
       - {id: "10.5", text: "Continuous auth uses the same endpoint and model; metrics reported with Section 7"}
       - {id: "10.6", text: "Legacy rows visible to the baseline, invisible to Phase 2 training; never zero-filled"}
