@@ -1,4 +1,5 @@
-"""The specification PDFs carry decision D12 (docs/spec-revisions/apply_d12.py)."""
+"""The specification PDFs carry decisions D12 (docs/spec-revisions/apply_d12.py) and D14-D16
+(apply_d14_d16.py): Requirements Book Rev 4 and SDD Revision 3."""
 import re
 
 import pytest
@@ -7,7 +8,7 @@ pymupdf = pytest.importorskip("pymupdf")
 
 from contract import ROOT  # noqa: E402
 
-REQ = ROOT / "docs" / "requirements-book-rev3-marked.pdf"
+REQ = ROOT / "docs" / "requirements-book-rev4-marked.pdf"
 SDD = ROOT / "docs" / "software-design-document.pdf"
 
 
@@ -48,8 +49,24 @@ def test_sdd_no_longer_describes_the_svm(old):
 
 
 @pytest.mark.parametrize("new", [
-    "Revision 2 (11.5)", "Isolation Forest per enrolled user", "accuracy = 1 − (FAR + FRR) / 2",
-    "Rejected (D12)", "Selected (D12)", "11.5 Revision history", "was trained on one user",
+    "Isolation Forest per user", "accuracy = 1 − (FAR + FRR) / 2",
+    "Rejected (D12)", "Selected (D12)", "11.5 Revision history",
 ])
 def test_sdd_carries_d12(new):
+    assert new in text(SDD)
+
+
+@pytest.mark.parametrize("new", [
+    "Revision 4 · December 2, 2026", "Withdrawn (D15).", "Each use case counts at most 25 strokes toward that count (D14).",
+    "(at most 25 per use case)", "The cap of 25 strokes per use case (D14)",
+])
+def test_requirements_carry_d14_d15(new):
+    assert new in text(REQ)
+
+
+@pytest.mark.parametrize("new", [
+    "Revision 3 (11.5)", "12 of the 30 features", "unseen strangers", "Balanced enrollment (D14).",
+    "Image comparison dropped (D15).", "Tuned verifier (D16).", "Revision 3, December 2, 2026.",
+])
+def test_sdd_carries_d14_to_d16(new):
     assert new in text(SDD)
